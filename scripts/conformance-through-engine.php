@@ -72,11 +72,14 @@ foreach ($examples as $example) {
     if (is_string($pieces)) {
         $pieces = [$pieces];
     }
-    if (!is_string($html) && !is_array($pieces)) {
-        continue;
-    }
     $rendered++;
     $id = is_scalar($example['id'] ?? null) ? (string)$example['id'] : '?';
+    if (!is_string($html) && !is_array($pieces)) {
+        // A render example with no expectation measures nothing; count it rather than skip it.
+        $wrong[] = $id;
+
+        continue;
+    }
     $input = is_string($example['input'] ?? null) ? $example['input'] : '';
     $options = is_array($example['options'] ?? null) ? $example['options'] : [];
     try {
@@ -111,7 +114,12 @@ fwrite(STDOUT, 'wrong=' . count($wrong) . "\n");
 fwrite(STDOUT, "threw={$threw}\n");
 
 if ($baselineFile !== null) {
-    $known = array_filter(array_map('trim', file($baselineFile, FILE_IGNORE_NEW_LINES) ?: []), static fn (string $l): bool => $l !== '' && !str_starts_with($l, '#'));
+    $lines = is_readable($baselineFile) ? file($baselineFile, FILE_IGNORE_NEW_LINES) : false;
+    if ($lines === false) {
+        fwrite(STDERR, "::error::cannot read the baseline {$baselineFile}\n");
+        exit(1);
+    }
+    $known = array_filter(array_map('trim', $lines), static fn (string $l): bool => $l !== '' && !str_starts_with($l, '#'));
     $new = array_values(array_diff($wrong, $known));
     foreach ($new as $id) {
         fwrite(STDERR, "::error::{$id} renders differently from the conformance example and is not in the baseline\n");
