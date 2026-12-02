@@ -4,10 +4,12 @@
  * (spec/0.2/conformance/examples.json in markup-carve/carve) through the engine
  * this plugin ships, and count the ones whose HTML differs.
  *
- *   php scripts/conformance-through-engine.php <examples.json> [--list] [--baseline=<file>]
+ *   php scripts/conformance-through-engine.php <examples.json> [--list] [--baseline=<file>] [--spec-dir=<dir>]
  *
  * Prints key=value lines for the workflow to read. With --baseline it exits
- * non-zero when an example outside the recorded list renders differently.
+ * non-zero when an example outside the recorded list renders differently. With --spec-dir it counts the example
+ * headers of the 0.2 documents in that directory and fails when examples.json does not hold that many, so a
+ * truncated file cannot pass as a clean run.
  */
 
 declare(strict_types=1);
@@ -22,9 +24,13 @@ $rest = array_slice($arguments, 1);
 $list = in_array('--list', $rest, true);
 $positional = array_values(array_filter($rest, static fn (string $a): bool => !str_starts_with($a, '--')));
 $baselineFile = null;
+$specDir = null;
 foreach ($rest as $arg) {
     if (str_starts_with($arg, '--baseline=')) {
         $baselineFile = substr($arg, strlen('--baseline='));
+    }
+    if (str_starts_with($arg, '--spec-dir=')) {
+        $specDir = substr($arg, strlen('--spec-dir='));
     }
 }
 if (count($positional) < 1 || !is_file($positional[0])) {
@@ -39,6 +45,18 @@ $examples = is_array($data) ? ($data['examples'] ?? null) : null;
 if (!is_array($examples) || $examples === []) {
     fwrite(STDERR, "::error::{$positional[0]} holds no examples; nothing would be measured\n");
     exit(1);
+}
+
+if ($specDir !== null) {
+    // The example header of scripts/lib/spec2-examples.mjs in markup-carve/carve, which generates examples.json.
+    $declared = 0;
+    foreach (glob($specDir . '/*.md') ?: [] as $document) {
+        $declared += preg_match_all('/^Example \\d+ \\((?:generated|unverified|verified)[^)]*\\)\\s*$/m', (string)file_get_contents($document));
+    }
+    if ($declared === 0 || $declared !== count($examples)) {
+        fwrite(STDERR, "::error::the documents in {$specDir} declare {$declared} examples, but {$positional[0]} holds " . count($examples) . "; a truncated or stale file is no clean run\n");
+        exit(1);
+    }
 }
 
 $wrong = [];

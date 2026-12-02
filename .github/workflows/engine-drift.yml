@@ -139,7 +139,7 @@ jobs:
       - name: Drive the conformance examples through the installed engine
         run: |
           set -euo pipefail
-          php scripts/conformance-through-engine.php carve-main/spec/0.2/conformance/examples.json --list \
+          php scripts/conformance-through-engine.php carve-main/spec/0.2/conformance/examples.json --list --spec-dir=carve-main/spec/0.2 \
             | tee "${RUNNER_TEMP}/conformance-run.txt"
           documents="$(sed -n 's/^documents=//p' "${RUNNER_TEMP}/conformance-run.txt")"
           wrong="$(sed -n 's/^wrong=//p' "${RUNNER_TEMP}/conformance-run.txt")"
