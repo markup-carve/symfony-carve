@@ -49,7 +49,12 @@ foreach ($examples as $example) {
         continue;
     }
     $expected = $example['expected'] ?? null;
-    if (!is_array($expected) || !is_string($expected['html'] ?? null)) {
+    $html = is_array($expected) ? ($expected['html'] ?? null) : null;
+    $pieces = is_array($expected) ? ($expected['htmlIncludes'] ?? null) : null;
+    if (is_string($pieces)) {
+        $pieces = [$pieces];
+    }
+    if (!is_string($html) && !is_array($pieces)) {
         continue;
     }
     $rendered++;
@@ -64,7 +69,12 @@ foreach ($examples as $example) {
 
         continue;
     }
-    if (trim($got) !== trim($expected['html'])) {
+    // The conformance README compares HTML byte for byte; `htmlIncludes` names pieces the output holds.
+    $differs = is_string($html) ? $got !== $html : false;
+    foreach (is_array($pieces) ? $pieces : [] as $piece) {
+        $differs = $differs || !is_string($piece) || !str_contains($got, $piece);
+    }
+    if ($differs) {
         $wrong[] = $id;
     }
 }
