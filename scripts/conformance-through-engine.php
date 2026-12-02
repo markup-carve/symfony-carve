@@ -40,6 +40,11 @@ if (count($positional) < 1 || !is_file($positional[0])) {
 
 require __DIR__ . '/../vendor/autoload.php';
 
+if (!class_exists(Carve::class)) {
+    fwrite(STDERR, '::error::the installed engine has no ' . Carve::class . "; nothing can be measured\n");
+    exit(1);
+}
+
 $data = json_decode((string)file_get_contents($positional[0]), true);
 $examples = is_array($data) ? ($data['examples'] ?? null) : null;
 if (!is_array($examples) || $examples === []) {
@@ -62,6 +67,7 @@ if ($specDir !== null) {
 $wrong = [];
 $threw = 0;
 $rendered = 0;
+$attempted = 0;
 foreach ($examples as $example) {
     if (!is_array($example) || ($example['kind'] ?? '') !== 'render') {
         continue;
@@ -82,6 +88,7 @@ foreach ($examples as $example) {
     }
     $input = is_string($example['input'] ?? null) ? $example['input'] : '';
     $options = is_array($example['options'] ?? null) ? $example['options'] : [];
+    $attempted++;
     try {
         $got = Carve::render($input, $options);
     } catch (Throwable) {
@@ -100,6 +107,10 @@ foreach ($examples as $example) {
     }
 }
 
+if ($attempted > 0 && $threw === $attempted) {
+    fwrite(STDERR, "::error::every render example threw, so the installed engine does not run\n");
+    exit(1);
+}
 if ($rendered === 0) {
     fwrite(STDERR, "::error::no render examples in {$positional[0]}\n");
     exit(1);
