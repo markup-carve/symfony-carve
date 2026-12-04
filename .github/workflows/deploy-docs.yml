@@ -1,6 +1,6 @@
 name: Deploy Documentation
 
-# The site holds 0.1 (latest) at the root, built from the 0.1 branch, and 0.2 (dev)
+# The site holds 0.1 at the root, built from the 0.1 branch, and 0.2
 # at 0.2/, built from main. A docs change on 0.1 dispatches this workflow.
 on:
   push:
