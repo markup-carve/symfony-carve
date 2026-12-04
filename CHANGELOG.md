@@ -6,7 +6,7 @@
 
 ### Breaking
 
-- Port the bundle to Carve 0.2 (carve-php `main`). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#34, #35).
+- Port the bundle to Carve 0.2 (carve-php 0.2.0). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#34, #35).
 - Replace the 0.1 safety and render settings with `raw_html`, `url_policy`, `sections`, and `heading_ids`. Raw HTML remains disabled by default (#34).
 - Use the 0.2 formatter, lint diagnostics, HTML importer, tree, and include resolver. The 0.2 formatter writes `=` headings and 0.2 table syntax (#34).
 - Unknown names in `diagrams` are rejected instead of ignored (#39).

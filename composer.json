@@ -24,7 +24,7 @@
     },
     "require": {
         "php": "^8.2",
-        "markup-carve/carve-php": "dev-main#0d2e56c680fffccfc5b9fc12052344b61d36f01e",
+        "markup-carve/carve-php": "^0.2.0",
         "league/commonmark": "^2.10.10",
         "php-collective/djot": "^0.1.36",
         "psr/log": "^1.1 || ^2.0 || ^3.0",
@@ -79,10 +79,5 @@
             "@stan",
             "@test"
         ]
-    },
-    "repositories": [{
-        "name": "carve-php",
-        "type": "vcs",
-        "url": "https://github.com/markup-carve/carve-php.git"
-    }]
+    }
 }
