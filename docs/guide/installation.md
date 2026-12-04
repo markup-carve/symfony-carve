@@ -1,6 +1,6 @@
 # Installation
 
-Require the bundle with Composer:
+Install the published 0.2 release from Packagist. Composer will also install the published carve-php 0.2 engine.
 
 ```sh
 composer require markup-carve/symfony-carve:^0.2
