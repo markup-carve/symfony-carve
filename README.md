@@ -2,8 +2,6 @@
 
 Symfony bundle for Carve 0.2 through the unreleased carve-php Carve API. It provides Twig filters, services, validation, and console commands for rendering, formatting, linting, and HTML, Markdown, GFM, and Djot import.
 
-Carve 0.1 users stay on the `0.1` branch.
-
 ## Install
 
 ```sh
