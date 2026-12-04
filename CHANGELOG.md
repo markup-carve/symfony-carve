@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
-## 0.2.0 - 2026-11-27
+## 0.2.0 - 2026-12-04
 
 ### Breaking
 
-- Port the bundle to Carve 0.2 (carve-php `main`). Engine imports are `MarkupCarve\Carve\Carve`; the temporary `Carve2` names and 0.1 code paths are gone.
-- Replace the 0.1 safety and render settings with `raw_html`, `url_policy`, `sections`, and `heading_ids`. Raw HTML remains disabled by default.
-- Use the 0.2 formatter, lint diagnostics, HTML importer, tree, and include resolver. The 0.2 formatter writes `=` headings and 0.2 table syntax.
+- Port the bundle to Carve 0.2 (carve-php `main`). Engine imports are `MarkupCarve\Carve\Carve`; 0.1 code paths are gone (#34, #35).
+- Replace the 0.1 safety and render settings with `raw_html`, `url_policy`, `sections`, and `heading_ids`. Raw HTML remains disabled by default (#34).
+- Use the 0.2 formatter, lint diagnostics, HTML importer, tree, and include resolver. The 0.2 formatter writes `=` headings and 0.2 table syntax (#34).
 - Unknown names in `diagrams` are rejected instead of ignored (#39).
-- Remove the decision trace service and `carve:trace` command; the 0.2 engine does not provide this API.
+- Remove the decision trace service and `carve:trace` command; the 0.2 engine does not provide this API (#34).
 
 ### Fixes
 
@@ -24,7 +24,10 @@
 - Named 0.2 extension bundles such as `table_of_contents`, `autolink`, and `smart_quotes` register through the engine, with snake case factory options (#39).
 - Port tab and diagram registration to 0.2 extension definitions; `plantuml` also matches `puml` fences and `graphviz` matches `dot` (#39).
 - `soft_break_mode` maps to the engine `softBreak` option again, also per call through `withOptions()` (#39).
-- Extract heading and frontmatter data from the 0.2 tree.
+- Extract heading and frontmatter data from the 0.2 tree (#34).
+- Extension entries accept the `MarkupCarve\Carve\Extension\Name` cases from carve-php, as the entry itself or as its `type`. `tabs` takes `mode` (`css` or `aria`) and `external_links` takes `internal_hosts` (#52, #53).
+- PlantUML fences are named `carve.plantuml.plantuml` and `carve.plantuml.puml`; their HTML is unchanged (#52).
+- A configured table of contents renders through carve-php's standard renderer; a renderer the host registers for the same name wins (#51).
 
 ## 0.1.7 - 2026-11-12
 
