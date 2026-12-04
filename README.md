@@ -1,6 +1,10 @@
 # symfony-carve
 
-Symfony bundle for Carve 0.2 through the released carve-php API. It provides Twig filters, services, validation, and console commands for rendering, formatting, linting, and HTML, Markdown, GFM, and Djot import.
+[![CI](https://github.com/markup-carve/symfony-carve/actions/workflows/ci.yml/badge.svg)](https://github.com/markup-carve/symfony-carve/actions/workflows/ci.yml)
+[![PHP](https://img.shields.io/packagist/php-v/markup-carve/symfony-carve)](https://packagist.org/packages/markup-carve/symfony-carve)
+[![License](https://img.shields.io/packagist/l/markup-carve/symfony-carve)](LICENSE)
+
+Symfony bundle for applications that render Carve 0.2 through carve-php. It provides Twig filters, services, validation, and console commands for rendering, formatting, linting, and HTML, Markdown, GFM, and Djot import; see the [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/).
 
 ## Install
 
@@ -8,10 +12,21 @@ Symfony bundle for Carve 0.2 through the released carve-php API. It provides Twi
 composer require markup-carve/symfony-carve:^0.2
 ```
 
-## Use
+Requires PHP `^8.2` and Symfony `^6.4` or `^7.0`. The Twig filter also requires `symfony/twig-bundle`.
+
+## Usage
 
 ```twig
 {{ '= Hello'|carve }}
 ```
 
-Raw HTML is disabled and the Carve URL policy denies unsafe schemes by default. See the [documentation](https://markup-carve.github.io/symfony-carve/) for configuration, includes, commands, and current API gaps.
+Raw HTML is disabled and the Carve URL policy denies unsafe schemes by default. See [configuration](https://markup-carve.github.io/symfony-carve/guide/configuration) for these settings.
+
+## Documentation
+
+- [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/)
+- [Carve documentation](https://markup-carve.github.io/carve/)
+
+## License
+
+[MIT](LICENSE)
