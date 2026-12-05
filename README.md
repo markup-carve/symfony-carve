@@ -6,6 +6,8 @@
 
 Symfony bundle for applications that render Carve 0.2 through carve-php. It provides Twig filters, services, validation, and console commands for rendering, formatting, linting, and HTML, Markdown, GFM, and Djot import; see the [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/).
 
+**[View the live demo →](https://markup-carve.github.io/symfony-carve-demo/)**
+
 ## Install
 
 ```sh
