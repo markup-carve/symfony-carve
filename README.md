@@ -28,7 +28,3 @@ Raw HTML is disabled and the Carve URL policy denies unsafe schemes by default. 
 
 - [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/)
 - [Carve documentation](https://markup-carve.github.io/carve/)
-
-## License
-
-[MIT](LICENSE)
