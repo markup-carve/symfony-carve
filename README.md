@@ -2,7 +2,6 @@
 
 [![CI](https://github.com/markup-carve/symfony-carve/actions/workflows/ci.yml/badge.svg)](https://github.com/markup-carve/symfony-carve/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/packagist/php-v/markup-carve/symfony-carve)](https://packagist.org/packages/markup-carve/symfony-carve)
-[![License](https://img.shields.io/packagist/l/markup-carve/symfony-carve)](LICENSE)
 
 Symfony bundle for applications that render Carve 0.2 through carve-php. It provides Twig filters, services, validation, and console commands for rendering, formatting, linting, and HTML, Markdown, GFM, and Djot import; see the [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/).
 
