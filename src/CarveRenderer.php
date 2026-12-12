@@ -46,6 +46,7 @@ use RuntimeException;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Throwable;
+use ValueError;
 
 final class CarveRenderer
 {
@@ -260,18 +261,11 @@ final class CarveRenderer
     {
         return $this->cached('result', hash('xxh3', $carve), function () use ($carve): RenderedCarve {
             $tree = $this->parse($carve);
-            $html = $this->renderEngineResult($tree, $this->options())->html;
+            $view = null;
+            $html = $this->renderEngineResult($tree, $this->options(), $view)->html;
             $toc = [];
             $frontmatter = null;
-            $this->collectMetadata($tree, $toc, $frontmatter);
-            $shapes = self::headingShapes($html, $this->sections);
-            foreach ($toc as $index => &$heading) {
-                if (isset($shapes[$index])) {
-                    $heading['level'] = $shapes[$index]['level'];
-                    $heading['id'] = $shapes[$index]['id'] ?? '';
-                }
-            }
-            unset($heading);
+            $this->collectMetadata($view ?? $tree, $toc, $frontmatter);
 
             return new RenderedCarve($carve, $html, $toc, $frontmatter);
         });
@@ -426,9 +420,15 @@ final class CarveRenderer
     /**
      * @throws \MarkupCarve\Carve\CarveRenderError
      */
-    private function renderEngineResult(Document|string $source, Options $options): RenderResult
+    private function renderEngineResult(Document|string $source, Options $options, ?Document &$view = null): RenderResult
     {
-        $result = Carve::renderWithDocumentTransforms($source, $this->engineTransforms, $options);
+        $transforms = $this->engineTransforms;
+        $transforms[] = new DocumentTransform('symfony.metadata', static function (Document $renderView) use (&$view): Document {
+            $view = $renderView;
+
+            return $renderView;
+        });
+        $result = Carve::renderWithDocumentTransforms($source, $transforms, $options);
         if ($options->strictLosses) {
             $losses = array_values(array_filter($result->diagnostics, static fn (Diagnostic $d): bool => $d->channel === Channel::RenderLoss));
             if ($losses !== []) {
@@ -470,17 +470,26 @@ final class CarveRenderer
 
     private function options(?Includes $includes = null): Options
     {
+        try {
+            $profile = RenderProfile::from($this->profile ?? 'full');
+            $mode = RenderMode::from($this->mode);
+            $headingIds = HeadingIds::from($this->headingIds);
+            $softBreak = SoftBreak::from($this->softBreak);
+        } catch (ValueError $exception) {
+            throw new InvalidArgumentException('Invalid Carve render option: ' . $exception->getMessage(), 0, $exception);
+        }
+
         return new Options(
             rawHtml: $this->rawHtml,
-            profile: RenderProfile::from($this->profile ?? 'full'),
-            mode: RenderMode::from($this->mode),
+            profile: $profile,
+            mode: $mode,
             sections: $this->sections,
-            headingIds: HeadingIds::from($this->headingIds),
+            headingIds: $headingIds,
             headingShift: $this->engineHeadingShift,
             symbols: $this->symbols,
             sourceLines: $this->sourceLines,
             smartTypography: $this->smartTypography,
-            softBreak: SoftBreak::from($this->softBreak),
+            softBreak: $softBreak,
             labels: $this->typedLabels(),
             extensions: $this->engineDefinitions,
             renderers: $this->engineRenderers,
@@ -491,16 +500,38 @@ final class CarveRenderer
 
     private function parseOptions(?Includes $includes = null): Options
     {
-        return new Options(extensions: $this->engineDefinitions, headingIds: HeadingIds::from($this->headingIds), includes: $includes);
+        try {
+            $headingIds = HeadingIds::from($this->headingIds);
+        } catch (ValueError $exception) {
+            throw new InvalidArgumentException('Invalid Carve headingIds option: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return new Options(extensions: $this->engineDefinitions, headingIds: $headingIds, includes: $includes);
     }
 
     private function typedLabels(): Labels
     {
-        return new Labels(...$this->labels);
+        $core = [];
+        $extensions = [];
+        foreach ($this->labels as $key => $value) {
+            if (str_contains($key, '.')) {
+                $extensions[$key] = $value;
+            } else {
+                $core[$key] = $value;
+            }
+        }
+
+        return new Labels(...$core, extensions: $extensions);
     }
 
     private function typedUrlPolicy(): UrlPolicy
     {
+        foreach (array_keys($this->urlPolicy) as $key) {
+            if ($key !== 'allow' && $key !== 'deny') {
+                throw new InvalidArgumentException('Unknown Carve URL policy key: ' . $key);
+            }
+        }
+
         return new UrlPolicy($this->urlSchemes('allow'), $this->urlSchemes('deny'));
     }
 
@@ -564,37 +595,6 @@ final class CarveRenderer
         }
 
         return $text;
-    }
-
-    /**
-     * @return array<int, array{level: int, id: string|null}>
-     */
-    private static function headingShapes(string $html, bool $sectionsEnabled): array
-    {
-        preg_match_all('/<\/?section\b[^>]*>|<h[1-6]\b[^>]*>/i', $html, $matches);
-        $sections = [];
-        $shapes = [];
-        foreach ($matches[0] as $tag) {
-            if (str_starts_with($tag, '</section')) {
-                array_pop($sections);
-            } elseif (str_starts_with($tag, '<section')) {
-                $sections[] = self::tagId($tag);
-            } elseif (preg_match('/^<h([1-6])\b/i', $tag, $level) === 1) {
-                $id = self::tagId($tag);
-                if ($id === null && $sectionsEnabled && $sections !== []) {
-                    $id = $sections[array_key_last($sections)];
-                }
-                $shapes[] = ['level' => (int)$level[1], 'id' => $id];
-            }
-        }
-
-        return $shapes;
-    }
-
-    private static function tagId(string $tag): ?string
-    {
-        return preg_match('/(?:^|\s)id="([^"]*)"/i', $tag, $match) === 1
-            ? html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : null;
     }
 
     /**
