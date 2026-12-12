@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Tests\Extension;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
+use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\SymfonyCarve\CarveBundle;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use MarkupCarve\SymfonyCarve\Extension\EngineExtensionFactory;
 use MarkupCarve\SymfonyCarve\Extension\ExtensionFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use ReflectionProperty;
 use Symfony\Component\Config\Definition\Configuration;
 use Symfony\Component\Config\Definition\Processor;
@@ -88,18 +92,21 @@ final class EngineConfigTest extends TestCase
     {
         $hostRenderer = static fn (): string => '<nav>Host</nav>';
         $renderer = new CarveRenderer(extensions: ['table_of_contents', 'toc_placement'], renderers: ['carve.toc' => $hostRenderer]);
-        $options = (new ReflectionProperty(CarveRenderer::class, 'engineOptions'))->getValue($renderer);
-        self::assertSame(['carve.toc' => $hostRenderer, 'carve.tocPlacement' => 'standard'], $options['renderers']);
+        $renderers = (new ReflectionProperty(CarveRenderer::class, 'engineRenderers'))->getValue($renderer)->byName;
+        self::assertSame(['carve.toc', 'carve.tocPlacement'], array_keys($renderers));
+        self::assertInstanceOf(TrustedRawRenderer::class, $renderers['carve.toc']);
+        self::assertInstanceOf(StandardRenderer::class, $renderers['carve.tocPlacement']);
+        self::assertStringContainsString('<nav>Host</nav>', $renderer->render("= A\n\n== B\n"));
 
-        $plainOptions = (new ReflectionProperty(CarveRenderer::class, 'engineOptions'))->getValue(new CarveRenderer());
-        self::assertSame([], $plainOptions['renderers']);
+        $plainRenderers = (new ReflectionProperty(CarveRenderer::class, 'engineRenderers'))->getValue(new CarveRenderer());
+        self::assertSame([], $plainRenderers->byName);
     }
 
     private function assertNoExtensionFallback(CarveRenderer $renderer, string $source): void
     {
-        $options = (new ReflectionProperty(CarveRenderer::class, 'engineOptions'))->getValue($renderer);
+        $options = (new ReflectionMethod(CarveRenderer::class, 'options'))->invoke($renderer);
         $result = Carve::renderWithDiagnostics($source, $options);
-        self::assertNotContains('extension-fallback-rendered', array_map(static fn ($diagnostic): string => $diagnostic->code, $result->diagnostics));
+        self::assertNotContains('extension-fallback-rendered', array_map(static fn ($diagnostic): string => $diagnostic->code->value, $result->diagnostics));
     }
 
     public function testExternalLinksNofollowOption(): void
@@ -133,7 +140,7 @@ final class EngineConfigTest extends TestCase
     public function testTocCaptureRunsTransformsOnceAndIncludesHeadingNumbers(): void
     {
         $calls = 0;
-        $extension = new ExtensionDefinition('test.once', '1', documentTransform: static function (Node $view) use (&$calls): Node {
+        $extension = new ExtensionDefinition('test.once', '1', documentTransform: static function (Document $view) use (&$calls): Document {
             ++$calls;
 
             return $view;
@@ -193,7 +200,14 @@ final class EngineConfigTest extends TestCase
     public function testNameCasesMatchTheirStrings(): void
     {
         $factory = new EngineExtensionFactory();
-        $names = static fn (array $extensions): array => array_map(static fn ($extension): string => $extension instanceof ExtensionDefinition ? $extension->name : $extension::class, $extensions);
+        $names = static function (array $extensions): array {
+            $definitions = [];
+            foreach ($extensions as $extension) {
+                array_push($definitions, ...($extension instanceof Bundle ? $extension->definitions() : [$extension]));
+            }
+
+            return array_map(static fn (ExtensionDefinition $definition): string => $definition->name, $definitions);
+        };
         self::assertSame($names($factory->create(['type' => 'heading_permalinks'])), $names($factory->create(Name::HeadingPermalinks)));
         self::assertSame(['carve.plantuml.plantuml', 'carve.plantuml.puml'], $names($factory->create(['type' => Name::Plantuml, 'css_class' => 'uml'])));
         self::assertStringContainsString('<pre class="uml">', (new CarveRenderer(extensions: [['type' => Name::Plantuml, 'css_class' => 'uml']]))->render("```puml\nA -> B\n```"));

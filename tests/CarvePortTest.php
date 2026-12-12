@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace MarkupCarve\SymfonyCarve\Tests;
 
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\NodeType;
 use MarkupCarve\Carve\Carve;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use MarkupCarve\SymfonyCarve\CarveTools;
@@ -19,9 +21,9 @@ final class CarvePortTest extends TestCase
         $renderer = new CarveRenderer();
         $tree = $renderer->parse("= Hello\n");
 
-        self::assertInstanceOf(Node::class, $tree);
-        self::assertSame('document', $tree->type);
-        self::assertSame('2.0', $tree->f['astVersion']);
+        self::assertInstanceOf(Document::class, $tree);
+        self::assertSame(NodeType::Document, $tree->type());
+        self::assertSame('3.0', $tree->astVersion);
         self::assertStringContainsString('<h1>Hello</h1>', $renderer->render("= Hello\n"));
         self::assertStringContainsString('&lt;b&gt;', $renderer->render('`<b>x</b>`{=html}'));
         self::assertStringContainsString('<b>x</b>', (new CarveRenderer(rawHtml: true))->render('`<b>x</b>`{=html}'));
@@ -37,9 +39,9 @@ final class CarvePortTest extends TestCase
                 return 'text';
             }
 
-            public function write(Node $tree, array $options = []): string
+            public function write(Document $tree, ?Options $options = null): string
             {
-                return (string)count($tree->children ?? []);
+                return (string)count($tree->children);
             }
         };
         $registry = Carve::writers()->register($writer);
