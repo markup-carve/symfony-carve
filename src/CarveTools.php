@@ -60,7 +60,8 @@ final class CarveTools
         foreach ($diagnostics as $diagnostic) {
             $file = $diagnostic->file;
             $content = $file === null ? $source : @file_get_contents((string)$root . '/' . $file);
-            $before = is_string($content) ? substr($content, 0, max(0, $diagnostic->range?->startOffset ?? 0)) : '';
+            $offset = $diagnostic->range === null ? 0 : $diagnostic->range->startOffset;
+            $before = is_string($content) ? substr($content, 0, max(0, $offset)) : '';
             $last = strrpos($before, "\n");
             $result[] = new LintFinding(
                 $diagnostic->code->value,
