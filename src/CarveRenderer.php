@@ -30,6 +30,7 @@ use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Extension\Output\OutputNode;
 use MarkupCarve\Carve\Extension\Output\Raw;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
+use MarkupCarve\Carve\Extension\View\ViewEdit;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Include\IncludeResolver;
@@ -529,7 +530,11 @@ final class CarveRenderer
             if (str_contains($key, '.')) {
                 $extensions[$key] = $value;
             } else {
-                $core[$key] = $value;
+                $field = match ($key) {
+                    'note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote' => 'admonition' . ucfirst($key),
+                    default => $key,
+                };
+                $core[$field] = $value;
             }
         }
 
@@ -596,7 +601,7 @@ final class CarveRenderer
         if ($node instanceof Frontmatter) {
             $frontmatter = ['format' => $node->format, 'content' => $node->value];
         } elseif ($node instanceof Heading) {
-            $text = $this->plainText($node);
+            $text = trim($this->plainText($node));
             $toc[] = [
                 'level' => $node->level,
                 'text' => $text,
@@ -623,12 +628,17 @@ final class CarveRenderer
 
     private function plainText(TypedNode $node): string
     {
+        if ((new ViewEdit())->isChrome($node)) {
+            return '';
+        }
         $text = '';
-        foreach ((new NodeWalker($node))->walk() as $item) {
+        foreach ((new NodeWalker($node))->children($node) as $item) {
             if ($item instanceof Text || $item instanceof Code) {
                 $text .= $item->value;
             } elseif ($item instanceof Image) {
                 $text .= $item->alt ?? '';
+            } else {
+                $text .= $this->plainText($item);
             }
         }
 
