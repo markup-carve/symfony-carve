@@ -28,6 +28,9 @@ final class Engine021Test extends TestCase
         $renderer = new CarveRenderer(extensions: ['heading_numbers']);
         self::assertSame('1 Hello', $renderer->renderResult("# Hello\n")->toc()[0]['text']);
 
+        $combined = new CarveRenderer(symbols: ['smile' => '☺'], extensions: ['heading_numbers', 'heading_permalinks']);
+        self::assertSame('1 Hello – ☺', $combined->renderResult("# Hello -- :smile:\n")->toc()[0]['text']);
+
         $raw = new CarveRenderer(rawHtml: true);
         self::assertSame('Real', $raw->renderResult("<h2 id=\"manual\">Raw</h2>\n\n# Real\n")->toc()[0]['id']);
     }

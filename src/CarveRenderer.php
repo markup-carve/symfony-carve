@@ -7,6 +7,7 @@ namespace MarkupCarve\SymfonyCarve;
 use Closure;
 use Composer\InstalledVersions;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Attributed;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\Code;
@@ -14,6 +15,8 @@ use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Image;
+use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
+use MarkupCarve\Carve\Ast\Node\Symbol;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -30,7 +33,6 @@ use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Extension\Output\OutputNode;
 use MarkupCarve\Carve\Extension\Output\Raw;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
-use MarkupCarve\Carve\Extension\View\ViewEdit;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Include\IncludeResolver;
@@ -628,7 +630,7 @@ final class CarveRenderer
 
     private function plainText(TypedNode $node): string
     {
-        if ((new ViewEdit())->isChrome($node)) {
+        if ($node instanceof Attributed && isset($node->nodeData()?->items['carve.headingPermalinks'])) {
             return '';
         }
         $text = '';
@@ -637,6 +639,10 @@ final class CarveRenderer
                 $text .= $item->value;
             } elseif ($item instanceof Image) {
                 $text .= $item->alt ?? '';
+            } elseif ($item instanceof SmartPunctuation) {
+                $text .= $item->glyph;
+            } elseif ($item instanceof Symbol) {
+                $text .= $this->symbols[$item->name] ?? ':' . $item->name . ':';
             } else {
                 $text .= $this->plainText($item);
             }
