@@ -6,11 +6,11 @@
 
 ### Fixes
 
-- Update the integration for the typed carve-php 0.2.1 API, including immutable trees and typed options.
+- Update the integration for the typed carve-php 0.2.1 API, including immutable trees and typed options (#63).
 
 ### Improvements
 
-- Require carve-php 0.2.1 for rendering, conversion, formatting, and diagnostics.
+- Require carve-php 0.2.1 for rendering, conversion, formatting, and diagnostics (#63).
 - Make Carve 0.2 documentation the documentation root (#50).
 - Link the online documentation and live demo from the README (#58, #59).
 - Simplify the README license section and add repository badges (#61, #62).
