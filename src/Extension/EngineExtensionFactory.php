@@ -9,6 +9,9 @@ use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
 
+/**
+ * @phpstan-type OptionValue scalar|null|array<array-key, OptionValue>
+ */
 class EngineExtensionFactory
 {
     /**
@@ -65,8 +68,35 @@ class EngineExtensionFactory
             ));
         }
         unset($config['type']);
+        $options = [];
+        foreach ($config as $key => $value) {
+            if (!is_string($key) || !self::optionValue($value)) {
+                throw new InvalidArgumentException('A Carve extension option must have a string name and a JSON value.');
+            }
+            $options[$key] = $value;
+        }
 
-        return $name->create($config);
+        return [$name->create($options)];
+    }
+
+    /**
+     * @phpstan-assert-if-true OptionValue $value
+     */
+    private static function optionValue(mixed $value): bool
+    {
+        if (is_scalar($value) || $value === null) {
+            return true;
+        }
+        if (!is_array($value)) {
+            return false;
+        }
+        foreach ($value as $item) {
+            if (!self::optionValue($item)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

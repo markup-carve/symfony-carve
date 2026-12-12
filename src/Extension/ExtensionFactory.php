@@ -5,12 +5,22 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Extension;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
+use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\CodeBlock;
+use MarkupCarve\Carve\Ast\Value\BlockExtensionPayloadItem;
+use MarkupCarve\Carve\Ast\Value\BlockExtensionSource;
+use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Output\Attribute;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\Carve\Extension\RenderHost;
-use MarkupCarve\Carve\Node;
 
 final class ExtensionFactory
 {
@@ -44,7 +54,6 @@ final class ExtensionFactory
         if (!is_string($config) && !is_array($config) && !$config instanceof ExtensionDefinition && !$config instanceof ExtensionProvider && !$config instanceof Name) {
             throw new InvalidArgumentException('A Carve extension entry needs a type.');
         }
-        // A case spells the same entry as its string, so it reaches the bundle's diagram fences too.
         if ($config instanceof Name) {
             $config = $config->value;
         }
@@ -52,9 +61,11 @@ final class ExtensionFactory
             return [];
         }
         if (is_string($config) && in_array($config, self::TYPES, true)) {
-            return $config === 'plantuml'
-                ? [$this->diagram('plantuml'), $this->diagram('puml')]
-                : ($config === 'graphviz' ? [$this->diagram('graphviz'), $this->diagram('dot')] : [$this->diagram($config)]);
+            return match ($config) {
+                'plantuml' => [$this->diagram('plantuml'), $this->diagram('puml')],
+                'graphviz' => [$this->diagram('graphviz'), $this->diagram('dot')],
+                default => [$this->diagram($config)],
+            };
         }
 
         return (new EngineExtensionFactory())->create($config);
@@ -63,26 +74,38 @@ final class ExtensionFactory
     private function diagram(string $language): ExtensionDefinition
     {
         $fence = $language === 'vega_lite' ? 'vega-lite' : $language;
+        $name = 'symfony.' . $language;
 
         return new ExtensionDefinition(
-            'symfony.' . $language,
+            $name,
             '1',
-            matcher: ['form' => 'fence', 'name' => $fence],
-            transform: static function (Claim $claim) use ($language): Node {
-                $node = new Node('block_extension', []);
-                $node->f = [
-                    'name' => 'symfony.' . $language,
-                    'version' => '1',
-                    'slots' => [],
-                    'props' => ['body' => $claim->source['body'] ?? ''],
-                    'fallback' => [$claim->copyNode()],
-                ];
+            matcher: new Matcher(BlockExtensionForm::Fence, $fence),
+            transform: static function (Claim $claim) use ($name): ?BlockExtension {
+                $code = $claim->typedNode();
+                if (!$code instanceof CodeBlock || !$claim->source instanceof BlockExtensionSource) {
+                    return null;
+                }
 
-                return $node;
+                return new BlockExtension(
+                    [],
+                    $name,
+                    [$code->withAttrs(null)],
+                    '1',
+                    props: new JsonValue(json_encode(['body' => $code->value], JSON_THROW_ON_ERROR)),
+                    payload: [new BlockExtensionPayloadItem('text/plain', new JsonValue(json_encode($code->value, JSON_THROW_ON_ERROR)))],
+                    attrs: $code->attrs,
+                    source: $claim->source,
+                );
             },
-            renderer: static fn (Node $node, RenderHost $host): string => '<pre class="' . $language
-                . '" role="img" aria-label="' . $language . '">'
-                . RenderHost::escapeText((string)($node->f['props']['body'] ?? '')) . '</pre>',
+            renderer: static function (TypedNode $node, RenderHost $host) use ($language): Element {
+                $code = $node instanceof BlockExtension ? $node->fallback[0] ?? null : null;
+
+                return new Element('pre', [
+                    new Attribute('class', $language),
+                    new Attribute('role', 'img'),
+                    new Attribute('aria-label', $language),
+                ], [new Text($code instanceof CodeBlock ? $code->value : '')]);
+            },
         );
     }
 }

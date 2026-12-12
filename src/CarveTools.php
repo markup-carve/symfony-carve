@@ -7,6 +7,10 @@ namespace MarkupCarve\SymfonyCarve;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Include\FileResolver;
+use MarkupCarve\Carve\Option\ImportFormat;
+use MarkupCarve\Carve\Option\Includes;
+use MarkupCarve\Carve\Option\PhpImport;
+use MarkupCarve\Carve\Options;
 use Throwable;
 
 final class CarveTools
@@ -18,7 +22,7 @@ final class CarveTools
 
     public function format(string $source, bool $alignTables = false): string
     {
-        return Carve::format($source, ['alignTables' => $alignTables]);
+        return Carve::format($source, new Options(alignTables: $alignTables));
     }
 
     public function isFormatted(string $source, bool $alignTables = false): bool
@@ -40,7 +44,7 @@ final class CarveTools
             throw new InvalidArgumentException('Carve include root: ' . $exception->getMessage(), 0, $exception);
         }
 
-        return $this->findings(Carve::lint($source, ['includes' => ['resolver' => $resolver, 'file' => $sourcePath]]), $source, $includeRoot);
+        return $this->findings(Carve::lint($source, new Options(includes: new Includes($resolver, $sourcePath))), $source, $includeRoot);
     }
 
     /**
@@ -56,10 +60,11 @@ final class CarveTools
         foreach ($diagnostics as $diagnostic) {
             $file = $diagnostic->file;
             $content = $file === null ? $source : @file_get_contents((string)$root . '/' . $file);
-            $before = is_string($content) ? substr($content, 0, max(0, $diagnostic->startOffset)) : '';
+            $offset = $diagnostic->range === null ? 0 : $diagnostic->range->startOffset;
+            $before = is_string($content) ? substr($content, 0, max(0, $offset)) : '';
             $last = strrpos($before, "\n");
             $result[] = new LintFinding(
-                $diagnostic->code,
+                $diagnostic->code->value,
                 $diagnostic->message,
                 $file,
                 substr_count($before, "\n") + 1,
@@ -75,17 +80,17 @@ final class CarveTools
      */
     public function fromMarkdown(string $source): string
     {
-        return Carve::importDocument($source, ['from' => 'gfm'])->source;
+        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Gfm))->source;
     }
 
     public function fromHtml(string $source): string
     {
-        return Carve::importHtml($source)->source;
+        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Html))->source;
     }
 
     public function fromDjot(string $source): string
     {
-        return Carve::importDocument($source, ['from' => 'djot'])->source;
+        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Djot))->source;
     }
 
     public function import(string $source, string $from): string

@@ -7,20 +7,58 @@ namespace MarkupCarve\SymfonyCarve;
 use Closure;
 use Composer\InstalledVersions;
 use InvalidArgumentException;
-use MarkupCarve\Carve\Attrs;
+use MarkupCarve\Carve\Ast\Attributed;
+use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\Abbreviation;
+use MarkupCarve\Carve\Ast\Node\Autolink;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\CaptionNumber;
+use MarkupCarve\Carve\Ast\Node\Code;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Frontmatter;
+use MarkupCarve\Carve\Ast\Node\HardBreak as HardBreakNode;
+use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Image;
+use MarkupCarve\Carve\Ast\Node\InlineExtension;
+use MarkupCarve\Carve\Ast\Node\LiteralInline;
+use MarkupCarve\Carve\Ast\Node\Math;
+use MarkupCarve\Carve\Ast\Node\Mention;
+use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
+use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
+use MarkupCarve\Carve\Ast\Node\SoftBreak as SoftBreakNode;
+use MarkupCarve\Carve\Ast\Node\Symbol;
+use MarkupCarve\Carve\Ast\Node\Tag;
+use MarkupCarve\Carve\Ast\Node\Text;
+use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\CarveException;
+use MarkupCarve\Carve\CarveRenderError;
+use MarkupCarve\Carve\Diagnostics\Channel;
 use MarkupCarve\Carve\Diagnostics\Diagnostic;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\DocumentTransform;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Raw;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Include\FileResolver;
+use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Include\IncludeResolver;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Option\HeadingIds;
+use MarkupCarve\Carve\Option\Includes;
+use MarkupCarve\Carve\Option\Labels;
+use MarkupCarve\Carve\Option\OptionDefault;
+use MarkupCarve\Carve\Option\Renderers;
+use MarkupCarve\Carve\Option\RenderMode;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\SoftBreak;
+use MarkupCarve\Carve\Option\StandardRenderer;
+use MarkupCarve\Carve\Option\UrlPolicy;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\WriterRegistry;
-use MarkupCarve\Carve\RenderError;
 use MarkupCarve\Carve\RenderResult;
 use MarkupCarve\SymfonyCarve\Extension\ExtensionFactory;
 use Psr\Log\LoggerInterface;
@@ -28,6 +66,7 @@ use RuntimeException;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Throwable;
+use ValueError;
 
 final class CarveRenderer
 {
@@ -67,9 +106,22 @@ final class CarveRenderer
     private readonly array $arguments;
 
     /**
-     * @var array<string, mixed>
+     * The definitions registered with the typed engine.
+     *
+     * @var list<\MarkupCarve\Carve\Extension\ExtensionDefinition>
      */
-    private readonly array $engineOptions;
+    private readonly array $engineDefinitions;
+
+    /**
+     * The ordered render-view transforms.
+     *
+     * @var list<\MarkupCarve\Carve\Extension\DocumentTransform>
+     */
+    private readonly array $engineTransforms;
+
+    private readonly Renderers $engineRenderers;
+
+    private readonly int $engineHeadingShift;
 
     /**
      * @param bool $rawHtml
@@ -138,7 +190,7 @@ final class CarveRenderer
             }
         }
         $diagramNames = $diagrams;
-        $definitions = (new ExtensionFactory())->createAll(array_merge($extensions, $diagramNames));
+        $definitions = (new ExtensionFactory())->createAll(array_merge((new RendererVariantOptions($extensions, $renderers))->extensions(), $diagramNames));
         $standardRenderers = [];
         $headingShift = 0;
         foreach ($extensions as $extension) {
@@ -155,31 +207,36 @@ final class CarveRenderer
                 $headingShift = min(5, $headingShift + max(0, min($offset, 5)));
             }
         }
-        $engineOptions = [
-            'rawHtml' => $rawHtml,
-            'profile' => $profile ?? 'full',
-            'mode' => $mode,
-            'sections' => $sections,
-            'headingIds' => $headingIds,
-            'headingShift' => $headingShift,
-            'symbols' => $symbols,
-            'sourceLines' => $sourceLines,
-            'smartTypography' => $smartTypography,
-            'softBreak' => $softBreak,
-            'labels' => $labels,
-            'extensions' => $definitions,
-            'renderers' => array_replace($standardRenderers, $renderers),
-        ];
-        if ($urlPolicy !== []) {
-            $engineOptions['urlPolicy'] = $urlPolicy;
+        [$engineDefinitions, $engineTransforms] = self::orderedExtensions($definitions);
+        $this->engineDefinitions = array_values($engineDefinitions);
+        $this->engineTransforms = array_values($engineTransforms);
+        $this->engineHeadingShift = $headingShift;
+        $registeredRenderers = [];
+        foreach (array_replace($standardRenderers, $renderers) as $name => $renderer) {
+            if (is_array($renderer) && RendererVariantOptions::isVariant($name, $renderer)) {
+                continue;
+            }
+            if ($renderer === 'standard') {
+                $registeredRenderers[$name] = new StandardRenderer();
+            } elseif ($renderer instanceof Closure) {
+                $registeredRenderers[$name] = new TrustedRawRenderer(static function ($node, $host) use ($renderer): OutputNode {
+                    $output = $renderer($node, $host);
+
+                    return $output instanceof OutputNode ? $output : new Raw((string)$output);
+                });
+            } elseif ($renderer instanceof NodeRenderer) {
+                $registeredRenderers[$name] = $renderer;
+            } else {
+                throw new InvalidArgumentException('Unsupported Carve renderer for ' . $name . '.');
+            }
         }
+        $this->engineRenderers = new Renderers($registeredRenderers);
         // Validate every value now, including those not used by a particular call.
         try {
-            $this->renderEngine('', $engineOptions);
+            $this->renderEngine('', $this->options());
         } catch (CarveException $exception) {
             throw new InvalidArgumentException($exception->getMessage(), 0, $exception);
         }
-        $this->engineOptions = $engineOptions;
         $cacheable = true;
         try {
             $extensionState = serialize([$extensions, $writers, $renderers]);
@@ -226,35 +283,18 @@ final class CarveRenderer
 
     public function render(string $carve): string
     {
-        return $this->cached('render', hash('xxh3', $carve), fn (): string => $this->renderEngine($carve, $this->engineOptions));
+        return $this->cached('render', hash('xxh3', $carve), fn (): string => $this->renderEngine($carve, $this->options()));
     }
 
     public function renderResult(string $carve): RenderedCarve
     {
         return $this->cached('result', hash('xxh3', $carve), function () use ($carve): RenderedCarve {
             $tree = $this->parse($carve);
-            $markerName = 'data-carve-host-toc-' . bin2hex(random_bytes(8));
-            $renderedTree = null;
-            $capture = static function (Node $view) use (&$renderedTree, $markerName): Node {
-                $index = 0;
-                self::markHeadings($view, $index, $markerName);
-                $renderedTree = $view;
-
-                return $view;
-            };
-            $html = $this->renderEngineResult($tree, $this->engineOptions, $capture)->html;
+            $view = null;
+            $html = $this->renderEngineResult($tree, $this->options(), $view)->html;
             $toc = [];
             $frontmatter = null;
-            $this->collectMetadata($renderedTree ?? $tree, $toc, $frontmatter);
-            $shapes = self::markedHeadingShapes($html, $markerName, $this->sections);
-            foreach ($toc as $index => &$heading) {
-                if (isset($shapes[$index])) {
-                    $heading['level'] = $shapes[$index]['level'];
-                    $heading['id'] = $shapes[$index]['id'] ?? '';
-                }
-            }
-            unset($heading);
-            $html = self::stripHeadingMarkers($html, $markerName);
+            $this->collectMetadata($view ?? $tree, $toc, $frontmatter);
 
             return new RenderedCarve($carve, $html, $toc, $frontmatter);
         });
@@ -275,7 +315,7 @@ final class CarveRenderer
         return $this->writeTarget('ansi', $carve);
     }
 
-    public function parse(string $carve): Node
+    public function parse(string $carve): Document
     {
         return Carve::parse($carve, $this->parseOptions());
     }
@@ -299,6 +339,8 @@ final class CarveRenderer
     }
 
     /**
+     * @throws \RuntimeException
+     *
      * @return array{value: string, warnings: array<mixed>, dependencies: array<mixed>, suppressedWarnings: int}
      */
     public function renderFileWithReport(string $path): array
@@ -307,23 +349,27 @@ final class CarveRenderer
         if ($this->includeRootReal === null) {
             return ['value' => $this->render($source), 'warnings' => [], 'dependencies' => [], 'suppressedWarnings' => 0];
         }
+        if ($this->includeResolver === null) {
+            throw new RuntimeException('Carve include resolver is unavailable.');
+        }
         $key = hash('xxh3', serialize([$sourcePath, hash('xxh3', $source)]));
         $compute = function () use ($sourcePath, $source): array {
-            $options = $this->engineOptions + ['includes' => ['resolver' => $this->includeResolver, 'file' => $sourcePath]];
+            $includes = new Includes($this->includeResolver, $sourcePath);
+            $options = $this->options($includes);
             $result = $this->renderEngineResult($source, $options);
-            $deps = Carve::includeDependencies($source, $this->parseOptions() + ['includes' => ['resolver' => $this->includeResolver, 'file' => $sourcePath]]);
+            $deps = Carve::includeDependencies($source, $this->parseOptions($includes));
             $warnings = [];
             foreach ($result->diagnostics as $diagnostic) {
-                if ($diagnostic->code === 'include-unresolved') {
+                if ($diagnostic->code->value === 'include-unresolved') {
                     $warnings[] = $this->warning($diagnostic, $sourcePath, $source);
                 }
             }
             $dependencies = [];
             $targets = [];
             foreach ($deps as $dependency) {
-                $target = $dependency['file'] ?? $this->missingTarget($dependency);
+                $target = $dependency->file ?? $this->missingTarget($dependency);
                 $targets[] = $target;
-                $dependencies[] = ['path' => $this->containedIdentity($target) ?? self::OUTSIDE_ROOT, 'resolved' => $dependency['read']];
+                $dependencies[] = ['path' => $this->containedIdentity($target) ?? self::OUTSIDE_ROOT, 'resolved' => $dependency->read];
             }
             $report = ['value' => $result->html, 'warnings' => $warnings, 'dependencies' => $dependencies, 'suppressedWarnings' => 0];
 
@@ -341,13 +387,10 @@ final class CarveRenderer
         return $entry['report'];
     }
 
-    /**
-     * @param array<string, mixed> $dependency
-     */
-    private function missingTarget(array $dependency): string
+    private function missingTarget(IncludeDependency $dependency): string
     {
-        $from = $dependency['from'] ?? null;
-        $path = (string)$dependency['path'];
+        $from = $dependency->from;
+        $path = $dependency->path;
         if (str_starts_with($path, '/')) {
             return $path;
         }
@@ -363,13 +406,14 @@ final class CarveRenderer
     {
         $file = $diagnostic->file ?? $sourcePath;
         $content = $file === $sourcePath ? $source : @file_get_contents((string)$this->includeRootReal . '/' . $file);
-        $prefix = is_string($content) && $diagnostic->startOffset >= 0 ? substr($content, 0, $diagnostic->startOffset) : '';
+        $offset = $diagnostic->range === null ? -1 : $diagnostic->range->startOffset;
+        $prefix = is_string($content) && $offset >= 0 ? substr($content, 0, $offset) : '';
         $line = substr_count($prefix, "\n") + 1;
         $last = strrpos($prefix, "\n");
         $column = strlen($last === false ? $prefix : substr($prefix, $last + 1)) + 1;
 
         return [
-            'rule' => $diagnostic->code,
+            'rule' => $diagnostic->code->value,
             'message' => $diagnostic->message,
             'file' => $this->containedIdentity($file),
             'line' => $line,
@@ -384,49 +428,40 @@ final class CarveRenderer
         if (!$registry->has($writerTarget)) {
             throw new RuntimeException(sprintf('Carve %s writer not available yet.', $target));
         }
-        $options = $this->parseOptions();
-        if ($path !== null && $this->includeResolver !== null) {
-            $options['includes'] = ['resolver' => $this->includeResolver, 'file' => $path];
-        }
-
+        $includes = $path !== null && $this->includeResolver !== null
+            ? new Includes($this->includeResolver, $path) : null;
         $writerOptions = $writerTarget === $target && !in_array($target, ['markdown', 'plain', 'ansi'], true)
-            ? $this->engineOptions
-            : array_intersect_key($this->engineOptions, array_flip(['smartTypography', 'urlPolicy', 'strictLosses']));
-        if ($target === 'markdown') {
-            $writerOptions['headingShift'] = $this->engineOptions['headingShift'];
-        }
+            ? $this->options($includes)
+            : new Options(
+                smartTypography: $this->smartTypography,
+                urlPolicy: $this->typedUrlPolicy(),
+                headingShift: $target === 'markdown' ? $this->engineHeadingShift : OptionDefault::Unset,
+            );
 
-        return Carve::writeTo($writerTarget, Carve::parse($source, $options), $writerOptions, $registry);
+        return Carve::writeTo($writerTarget, Carve::parse($source, $this->parseOptions($includes)), $writerOptions, $registry);
     }
 
-    /**
-     * @param \MarkupCarve\Carve\Node|string $source
-     * @param array<string, mixed> $options
-     */
-    private function renderEngine(Node|string $source, array $options): string
+    private function renderEngine(Document|string $source, Options $options): string
     {
         return $this->renderEngineResult($source, $options)->html;
     }
 
     /**
-     * @param \MarkupCarve\Carve\Node|string $source
-     * @param array<string, mixed> $options
-     * @param \Closure|null $capture
-     *
-     * @throws \MarkupCarve\Carve\RenderError
+     * @throws \MarkupCarve\Carve\CarveRenderError
      */
-    private function renderEngineResult(Node|string $source, array $options, ?Closure $capture = null): RenderResult
+    private function renderEngineResult(Document|string $source, Options $options, ?Document &$view = null): RenderResult
     {
-        [$options['extensions'], $transforms] = self::orderedExtensions($options['extensions']);
-        if ($capture !== null) {
-            array_push($transforms, new DocumentTransform('symfony.metadata', $capture));
-        }
+        $transforms = $this->engineTransforms;
+        $transforms[] = new DocumentTransform('symfony.metadata', static function (Document $renderView) use (&$view): Document {
+            $view = $renderView;
 
+            return $renderView;
+        });
         $result = Carve::renderWithDocumentTransforms($source, $transforms, $options);
-        if (($options['strictLosses'] ?? false) === true) {
-            $losses = array_values(array_filter($result->diagnostics, static fn (Diagnostic $d): bool => $d->channel === 'render-loss'));
+        if ($options->strictLosses) {
+            $losses = array_values(array_filter($result->diagnostics, static fn (Diagnostic $d): bool => $d->channel === Channel::RenderLoss));
             if ($losses !== []) {
-                throw new RenderError($losses);
+                throw new CarveRenderError($losses);
             }
         }
 
@@ -462,94 +497,188 @@ final class CarveRenderer
         return [$definitions, $transforms];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function parseOptions(): array
+    private function options(?Includes $includes = null): Options
     {
-        return ['extensions' => $this->engineOptions['extensions'], 'headingIds' => $this->headingIds];
+        try {
+            $profile = RenderProfile::from($this->profile ?? 'full');
+            $mode = RenderMode::from($this->mode);
+            $headingIds = HeadingIds::from($this->headingIds);
+            $softBreak = SoftBreak::from($this->softBreak);
+        } catch (ValueError $exception) {
+            throw new InvalidArgumentException('Invalid Carve render option: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return new Options(
+            rawHtml: $this->rawHtml,
+            profile: $profile,
+            mode: $mode,
+            sections: $this->sections,
+            headingIds: $headingIds,
+            headingShift: $this->engineHeadingShift,
+            symbols: $this->symbols,
+            sourceLines: $this->sourceLines,
+            smartTypography: $this->smartTypography,
+            softBreak: $softBreak,
+            labels: $this->typedLabels(),
+            extensions: $this->engineDefinitions,
+            renderers: $this->engineRenderers,
+            urlPolicy: $this->typedUrlPolicy(),
+            includes: $includes,
+        );
+    }
+
+    private function parseOptions(?Includes $includes = null): Options
+    {
+        try {
+            $headingIds = HeadingIds::from($this->headingIds);
+        } catch (ValueError $exception) {
+            throw new InvalidArgumentException('Invalid Carve headingIds option: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return new Options(extensions: $this->engineDefinitions, headingIds: $headingIds, includes: $includes);
+    }
+
+    private function typedLabels(): Labels
+    {
+        $core = [];
+        $extensions = [];
+        foreach ($this->labels as $key => $value) {
+            if (str_contains($key, '.')) {
+                $extensions[$key] = $value;
+            } else {
+                $field = match ($key) {
+                    'note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote' => 'admonition' . ucfirst($key),
+                    default => $key,
+                };
+                $core[$field] = $value;
+            }
+        }
+
+        return new Labels(...$core, extensions: $extensions);
+    }
+
+    private function typedUrlPolicy(): UrlPolicy
+    {
+        foreach (array_keys($this->urlPolicy) as $key) {
+            if ($key !== 'allow' && $key !== 'deny') {
+                throw new InvalidArgumentException('Unknown Carve URL policy key: ' . $key);
+            }
+        }
+
+        return new UrlPolicy($this->urlSchemes('allow'), $this->urlSchemes('deny'));
     }
 
     /**
-     * @param \MarkupCarve\Carve\Node $node
+     * The configured URL schemes on one side of the policy.
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return list<string>|null
+     */
+    private function urlSchemes(string $key): ?array
+    {
+        $values = $this->urlPolicy[$key] ?? null;
+        if ($values === null) {
+            return null;
+        }
+        if (!is_array($values)) {
+            throw new InvalidArgumentException('Carve URL schemes must be a list.');
+        }
+        $schemes = [];
+        foreach ($values as $value) {
+            if (!is_string($value)) {
+                throw new InvalidArgumentException('Carve URL schemes must be strings.');
+            }
+            $schemes[] = $value;
+        }
+
+        return $schemes;
+    }
+
+    /**
+     * @param \MarkupCarve\Carve\Ast\Node\Document $tree
      * @param list<array{level: int, text: string, html: string, id: string}> $toc
      * @param array{format: string, content: string}|null $frontmatter
      */
-    private function collectMetadata(Node $node, array &$toc, ?array &$frontmatter): void
+    private function collectMetadata(Document $tree, array &$toc, ?array &$frontmatter): void
     {
-        if ($node->type === 'frontmatter') {
-            $frontmatter = ['format' => (string)$node->f['format'], 'content' => (string)$node->f['value']];
+        $walker = new NodeWalker($tree);
+        $this->collectNodeMetadata($tree, $walker, $toc, $frontmatter);
+    }
+
+    /**
+     * @param \MarkupCarve\Carve\Ast\Node $node
+     * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
+     * @param list<array{level: int, text: string, html: string, id: string}> $toc
+     * @param array{format: string, content: string}|null $frontmatter
+     */
+    private function collectNodeMetadata(TypedNode $node, NodeWalker $walker, array &$toc, ?array &$frontmatter): void
+    {
+        if ($node instanceof Frontmatter) {
+            $frontmatter = ['format' => $node->format, 'content' => $node->value];
+        } elseif ($node instanceof Heading) {
+            $text = trim($this->plainText($node));
+            $toc[] = [
+                'level' => $node->level,
+                'text' => $text,
+                'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                'id' => ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId ?? '',
+            ];
         }
-        if ($node->type === 'heading') {
-            $text = $this->plainText($node);
-            $toc[] = ['level' => (int)$node->f['level'], 'text' => $text, 'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), 'id' => (string)($node->f['generatedId'] ?? $node->f['id'] ?? '')];
+        if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {
+            foreach ($node->slots->items as $slot) {
+                foreach ($slot as $child) {
+                    $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
+                }
+            }
+
+            return;
         }
-        foreach ($node->children ?? [] as $child) {
-            $this->collectMetadata($child, $toc, $frontmatter);
+        $children = $node instanceof BlockExtension && $node->children !== [] ? $node->children : $walker->children($node);
+        foreach ($children as $child) {
+            if ($child instanceof TypedNode) {
+                $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
+            }
         }
     }
 
-    private function plainText(Node $node): string
+    private function plainText(TypedNode $node): string
     {
-        $data = $node->f['data'] ?? null;
-        if (is_array($data) && ($data['carve.headingPermalinks'] ?? null) === 'chrome') {
+        if ($node instanceof Attributed && isset($node->nodeData()?->items['carve.headingPermalinks'])) {
             return '';
         }
-        $text = (string)($node->f['value'] ?? '');
-        foreach ($node->children ?? [] as $child) {
-            $text .= $this->plainText($child);
+        $children = $node instanceof InlineExtension
+            ? ($node->children !== [] ? $node->children : ($node->fallback ?? []))
+            : (new NodeWalker($node))->children($node);
+        if ($children === []) {
+            return $this->leafText($node);
+        }
+        $text = '';
+        foreach ($children as $item) {
+            if ($item instanceof TypedNode) {
+                $text .= $this->plainText($item);
+            }
         }
 
         return $text;
     }
 
-    private static function markHeadings(Node $node, int &$index, string $markerName): void
+    private function leafText(TypedNode $node): string
     {
-        if ($node->type === 'heading') {
-            $attrs = $node->f['attrs'] ?? null;
-            $attrs = $attrs instanceof Attrs ? clone $attrs : new Attrs();
-            $attrs->setKey($markerName, (string)$index++);
-            $node->f['attrs'] = $attrs;
-        }
-        foreach ($node->children ?? [] as $child) {
-            self::markHeadings($child, $index, $markerName);
-        }
-    }
-
-    /**
-     * @return array<int, array{level: int, id: string|null}>
-     */
-    private static function markedHeadingShapes(string $html, string $markerName, bool $sectionsEnabled): array
-    {
-        preg_match_all('/<\/?section\b[^>]*>|<h[1-6]\b[^>]*>/i', $html, $matches);
-        $sections = [];
-        $shapes = [];
-        foreach ($matches[0] as $tag) {
-            if (str_starts_with($tag, '</section')) {
-                array_pop($sections);
-            } elseif (str_starts_with($tag, '<section')) {
-                $sections[] = self::tagId($tag);
-            } elseif (preg_match('/^<h([1-6])\b/i', $tag, $level) === 1 && preg_match('/\s' . preg_quote($markerName, '/') . '="(\d+)"/', $tag, $marker) === 1) {
-                $id = self::tagId($tag);
-                if ($id === null && $sectionsEnabled && $sections !== []) {
-                    $id = $sections[array_key_last($sections)];
-                }
-                $shapes[(int)$marker[1]] = ['level' => (int)$level[1], 'id' => $id];
-            }
-        }
-
-        return $shapes;
-    }
-
-    private static function stripHeadingMarkers(string $html, string $markerName): string
-    {
-        return preg_replace_callback('/<h[1-6]\b[^>]*>/i', static fn (array $match): string => preg_replace('/\s' . preg_quote($markerName, '/') . '="\d+"/', '', $match[0]) ?? $match[0], $html) ?? $html;
-    }
-
-    private static function tagId(string $tag): ?string
-    {
-        return preg_match('/(?:^|\s)id="([^"]*)"/i', $tag, $match) === 1
-            ? html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : null;
+        return match (true) {
+            $node instanceof Text, $node instanceof Code, $node instanceof LiteralInline, $node instanceof Math => $node->value,
+            $node instanceof Image => $node->alt ?? '',
+            $node instanceof SmartPunctuation => $node->glyph,
+            $node instanceof Symbol => $this->symbols[$node->name] ?? ':' . $node->name . ':',
+            $node instanceof Mention => $node->label ?? '@' . $node->target,
+            $node instanceof Tag => '#' . $node->name,
+            $node instanceof NonBreakingSpace => "\u{00A0}",
+            $node instanceof SoftBreakNode, $node instanceof HardBreakNode => ' ',
+            $node instanceof Autolink => $node->text ?? $node->href,
+            $node instanceof Abbreviation => $node->key,
+            $node instanceof CaptionNumber => (string)($node->n ?? ''),
+            default => '',
+        };
     }
 
     /**

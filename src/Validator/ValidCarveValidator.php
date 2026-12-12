@@ -6,6 +6,8 @@ namespace MarkupCarve\SymfonyCarve\Validator;
 
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\CarveException;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\SymfonyCarve\CarveTools;
 use Stringable;
 use Symfony\Component\Validator\Constraint;
@@ -39,14 +41,14 @@ final class ValidCarveValidator extends ConstraintValidator
         }
 
         try {
-            $result = Carve::renderWithDiagnostics($value, ['profile' => $constraint->preset ?? 'full']);
+            $result = Carve::renderWithDiagnostics($value, new Options(profile: RenderProfile::from($constraint->preset ?? 'full')));
         } catch (CarveException $exception) {
             $this->fail($constraint, $exception->getMessage(), ValidCarve::INVALID_ERROR);
 
             return;
         }
         foreach ($result->diagnostics as $diagnostic) {
-            if ($diagnostic->code === 'profile-construct-degraded') {
+            if ($diagnostic->code->value === 'profile-construct-degraded') {
                 $this->fail($constraint, sprintf('markup is not allowed by the %s preset', $constraint->preset), ValidCarve::DISALLOWED_ERROR);
 
                 return;
