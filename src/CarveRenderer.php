@@ -9,14 +9,25 @@ use Composer\InstalledVersions;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Attributed;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\Abbreviation;
+use MarkupCarve\Carve\Ast\Node\Autolink;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\CaptionNumber;
 use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
+use MarkupCarve\Carve\Ast\Node\HardBreak as HardBreakNode;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Image;
+use MarkupCarve\Carve\Ast\Node\InlineExtension;
+use MarkupCarve\Carve\Ast\Node\LiteralInline;
+use MarkupCarve\Carve\Ast\Node\Math;
+use MarkupCarve\Carve\Ast\Node\Mention;
+use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
+use MarkupCarve\Carve\Ast\Node\SoftBreak as SoftBreakNode;
 use MarkupCarve\Carve\Ast\Node\Symbol;
+use MarkupCarve\Carve\Ast\Node\Tag;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -633,22 +644,38 @@ final class CarveRenderer
         if ($node instanceof Attributed && isset($node->nodeData()?->items['carve.headingPermalinks'])) {
             return '';
         }
+        $children = $node instanceof InlineExtension
+            ? ($node->children !== [] ? $node->children : ($node->fallback ?? []))
+            : (new NodeWalker($node))->children($node);
+        if ($children === []) {
+            return $this->leafText($node);
+        }
         $text = '';
-        foreach ((new NodeWalker($node))->children($node) as $item) {
-            if ($item instanceof Text || $item instanceof Code) {
-                $text .= $item->value;
-            } elseif ($item instanceof Image) {
-                $text .= $item->alt ?? '';
-            } elseif ($item instanceof SmartPunctuation) {
-                $text .= $item->glyph;
-            } elseif ($item instanceof Symbol) {
-                $text .= $this->symbols[$item->name] ?? ':' . $item->name . ':';
-            } else {
+        foreach ($children as $item) {
+            if ($item instanceof TypedNode) {
                 $text .= $this->plainText($item);
             }
         }
 
         return $text;
+    }
+
+    private function leafText(TypedNode $node): string
+    {
+        return match (true) {
+            $node instanceof Text, $node instanceof Code, $node instanceof LiteralInline, $node instanceof Math => $node->value,
+            $node instanceof Image => $node->alt ?? '',
+            $node instanceof SmartPunctuation => $node->glyph,
+            $node instanceof Symbol => $this->symbols[$node->name] ?? ':' . $node->name . ':',
+            $node instanceof Mention => $node->label ?? '@' . $node->target,
+            $node instanceof Tag => '#' . $node->name,
+            $node instanceof NonBreakingSpace => "\u{00A0}",
+            $node instanceof SoftBreakNode, $node instanceof HardBreakNode => ' ',
+            $node instanceof Autolink => $node->text ?? $node->href,
+            $node instanceof Abbreviation => $node->key,
+            $node instanceof CaptionNumber => (string)($node->n ?? ''),
+            default => '',
+        };
     }
 
     /**

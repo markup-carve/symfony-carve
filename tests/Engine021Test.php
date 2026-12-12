@@ -52,6 +52,15 @@ final class Engine021Test extends TestCase
     }
 
     #[Test]
+    public function testLeafInlineTextAppearsInToc(): void
+    {
+        $renderer = new CarveRenderer();
+        self::assertSame('@alice', $renderer->renderResult("# @alice\n")->toc()[0]['text']);
+        self::assertSame("A\u{00A0}B", $renderer->renderResult("# A\\ B\n")->toc()[0]['text']);
+        self::assertSame('#topic', $renderer->renderResult("# #topic\n")->toc()[0]['text']);
+    }
+
+    #[Test]
     public function testLegacyHostRendererOverrideStillRenders(): void
     {
         $renderer = new CarveRenderer(extensions: ['table_of_contents'], renderers: [
