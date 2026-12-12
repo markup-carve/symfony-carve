@@ -68,4 +68,28 @@ final class Engine021Test extends TestCase
         ]);
         self::assertStringContainsString('<nav>Host</nav>', $renderer->render("# Hello\n"));
     }
+
+    #[Test]
+    public function testAuthoredHeadingIdIsUsedInTheToc(): void
+    {
+        $renderer = new CarveRenderer(extensions: [
+            ['type' => 'default_attributes', 'defaults' => ['heading' => ['id' => 'custom']]],
+        ]);
+
+        self::assertStringContainsString('<section id="custom">', $renderer->render("# Hello\n"));
+        self::assertSame('custom', $renderer->renderResult("# Hello\n")->toc()[0]['id']);
+    }
+
+    #[Test]
+    public function testStandardRendererVariantUsesTypedBundle(): void
+    {
+        $source = ":::: tabs\n::: tab \"A\"\nBody\n:::\n::::\n";
+        $renderer = new CarveRenderer(extensions: ['tabs'], renderers: [
+            'carve.tabs' => ['standard' => ['mode' => 'aria']],
+        ]);
+
+        self::assertStringContainsString('role="tablist"', $renderer->render($source));
+        self::assertStringContainsString('role="tabpanel"', $renderer->render($source));
+        self::assertStringNotContainsString('type="radio"', $renderer->render($source));
+    }
 }

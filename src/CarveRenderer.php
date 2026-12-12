@@ -190,7 +190,7 @@ final class CarveRenderer
             }
         }
         $diagramNames = $diagrams;
-        $definitions = (new ExtensionFactory())->createAll(array_merge($extensions, $diagramNames));
+        $definitions = (new ExtensionFactory())->createAll(array_merge((new RendererVariantOptions($extensions, $renderers))->extensions(), $diagramNames));
         $standardRenderers = [];
         $headingShift = 0;
         foreach ($extensions as $extension) {
@@ -213,6 +213,9 @@ final class CarveRenderer
         $this->engineHeadingShift = $headingShift;
         $registeredRenderers = [];
         foreach (array_replace($standardRenderers, $renderers) as $name => $renderer) {
+            if (is_array($renderer) && RendererVariantOptions::isVariant($name, $renderer)) {
+                continue;
+            }
             if ($renderer === 'standard') {
                 $registeredRenderers[$name] = new StandardRenderer();
             } elseif ($renderer instanceof Closure) {
@@ -619,7 +622,7 @@ final class CarveRenderer
                 'level' => $node->level,
                 'text' => $text,
                 'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                'id' => $node->generatedId ?? ($node->attrs === null ? null : $node->attrs->id) ?? '',
+                'id' => ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId ?? '',
             ];
         }
         if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {
