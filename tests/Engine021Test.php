@@ -39,4 +39,21 @@ final class Engine021Test extends TestCase
         $this->expectException(InvalidArgumentException::class);
         new CarveRenderer(urlPolicy: ['wrong' => ['https']]);
     }
+
+    #[Test]
+    public function testInlineCodeAndExtensionBodyAppearOnceInMetadata(): void
+    {
+        $renderer = new CarveRenderer(extensions: ['details']);
+        self::assertSame('Hello world', $renderer->renderResult("# Hello `world`\n")->toc()[0]['text']);
+        self::assertCount(1, $renderer->renderResult(":::details\n# Hidden\n:::\n")->toc());
+    }
+
+    #[Test]
+    public function testLegacyHostRendererOverrideStillRenders(): void
+    {
+        $renderer = new CarveRenderer(extensions: ['table_of_contents'], renderers: [
+            'carve.toc' => static fn (): string => '<nav>Host</nav>',
+        ]);
+        self::assertStringContainsString('<nav>Host</nav>', $renderer->render("# Hello\n"));
+    }
 }

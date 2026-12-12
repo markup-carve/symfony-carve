@@ -8,9 +8,12 @@ use Closure;
 use Composer\InstalledVersions;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
 use MarkupCarve\Carve\Ast\Node\Heading;
+use MarkupCarve\Carve\Ast\Node\Image;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Carve;
@@ -24,6 +27,9 @@ use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Raw;
+use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Include\IncludeDependency;
 use MarkupCarve\Carve\Include\IncludeResolver;
@@ -195,7 +201,13 @@ final class CarveRenderer
         foreach (array_replace($standardRenderers, $renderers) as $name => $renderer) {
             if ($renderer === 'standard') {
                 $registeredRenderers[$name] = new StandardRenderer();
-            } elseif ($renderer instanceof Closure || $renderer instanceof NodeRenderer) {
+            } elseif ($renderer instanceof Closure) {
+                $registeredRenderers[$name] = new TrustedRawRenderer(static function ($node, $host) use ($renderer): OutputNode {
+                    $output = $renderer($node, $host);
+
+                    return $output instanceof OutputNode ? $output : new Raw((string)$output);
+                });
+            } elseif ($renderer instanceof NodeRenderer) {
                 $registeredRenderers[$name] = $renderer;
             } else {
                 throw new InvalidArgumentException('Unsupported Carve renderer for ' . $name . '.');
@@ -569,18 +581,42 @@ final class CarveRenderer
      */
     private function collectMetadata(Document $tree, array &$toc, ?array &$frontmatter): void
     {
-        foreach ((new NodeWalker($tree))->walk() as $node) {
-            if ($node instanceof Frontmatter) {
-                $frontmatter = ['format' => $node->format, 'content' => $node->value];
+        $walker = new NodeWalker($tree);
+        $this->collectNodeMetadata($tree, $walker, $toc, $frontmatter);
+    }
+
+    /**
+     * @param \MarkupCarve\Carve\Ast\Node $node
+     * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
+     * @param list<array{level: int, text: string, html: string, id: string}> $toc
+     * @param array{format: string, content: string}|null $frontmatter
+     */
+    private function collectNodeMetadata(TypedNode $node, NodeWalker $walker, array &$toc, ?array &$frontmatter): void
+    {
+        if ($node instanceof Frontmatter) {
+            $frontmatter = ['format' => $node->format, 'content' => $node->value];
+        } elseif ($node instanceof Heading) {
+            $text = $this->plainText($node);
+            $toc[] = [
+                'level' => $node->level,
+                'text' => $text,
+                'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                'id' => $node->generatedId ?? ($node->attrs === null ? null : $node->attrs->id) ?? '',
+            ];
+        }
+        if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {
+            foreach ($node->slots->items as $slot) {
+                foreach ($slot as $child) {
+                    $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
+                }
             }
-            if ($node instanceof Heading) {
-                $text = $this->plainText($node);
-                $toc[] = [
-                    'level' => $node->level,
-                    'text' => $text,
-                    'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                    'id' => $node->generatedId ?? ($node->attrs === null ? null : $node->attrs->id) ?? '',
-                ];
+
+            return;
+        }
+        $children = $node instanceof BlockExtension && $node->children !== [] ? $node->children : $walker->children($node);
+        foreach ($children as $child) {
+            if ($child instanceof TypedNode) {
+                $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
             }
         }
     }
@@ -589,8 +625,10 @@ final class CarveRenderer
     {
         $text = '';
         foreach ((new NodeWalker($node))->walk() as $item) {
-            if ($item instanceof Text) {
+            if ($item instanceof Text || $item instanceof Code) {
                 $text .= $item->value;
+            } elseif ($item instanceof Image) {
+                $text .= $item->alt ?? '';
             }
         }
 
