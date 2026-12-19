@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-19
+
+### Improvements
+
+- Add `carve.lint.rules` to turn lint rules on or off for `carve:lint`, `CarveTools::lint()`, `carve_lint()` and `ValidCarve`, with per-call rule states and `carve:lint --rule`. carve-php 0.2.3 turns eight style rules off by default (#65).
+- Require carve-php 0.2.3 (#65).
+- Add a `roundtrip` render option that keeps frontmatter in a `<template>` element and Carve containers in Markdown output, so HTML import rebuilds the source (#66).
+- Document the lint rules setting in the README (#67).
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixes
