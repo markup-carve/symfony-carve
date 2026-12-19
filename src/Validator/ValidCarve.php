@@ -62,10 +62,10 @@ final class ValidCarve extends Constraint
      * @param bool|null $lint Treat lint findings as errors.
      * @param string|null $preset Profile the markup must fit: full, article, comment or minimal.
      * @param int|null $maxLength Maximum length in characters.
-     * @param array<string, string|bool>|null $rules Lint rule states over `carve.lint.rules`, used with `lint`.
      * @param string|null $message Violation message; `{{ error }}` is replaced with the reason.
      * @param array<string>|null $groups
      * @param mixed $payload
+     * @param array<string, string|bool>|null $rules Lint rule states over `carve.lint.rules`, used with `lint`.
      *
      * @throws \Symfony\Component\Validator\Exception\ConstraintDefinitionException
      */
@@ -75,10 +75,10 @@ final class ValidCarve extends Constraint
         ?bool $lint = null,
         ?string $preset = null,
         ?int $maxLength = null,
-        ?array $rules = null,
         ?string $message = null,
         ?array $groups = null,
         mixed $payload = null,
+        ?array $rules = null,
     ) {
         parent::__construct(null, $groups, $payload);
 
