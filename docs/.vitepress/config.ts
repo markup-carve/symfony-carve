@@ -77,6 +77,7 @@ export default defineConfig({
           items: [
             { text: 'Services and Twig', link: '/guide/services-and-twig' },
             { text: 'Tools, Validation, and Commands', link: '/guide/tools-and-commands' },
+            { text: 'Lint Rules', link: '/guide/lint' },
           ],
         },
         {

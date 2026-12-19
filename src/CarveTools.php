@@ -20,6 +20,16 @@ final class CarveTools
      */
     public const IMPORT_FORMATS = ['markdown', 'gfm', 'html', 'djot'];
 
+    private readonly LintRules $lintRules;
+
+    /**
+     * @param array<array-key, \MarkupCarve\Carve\Option\RuleState|string|bool|int|float|null> $lintRules Rule id to `'on'` or `'off'` (`carve.lint.rules`).
+     */
+    public function __construct(array $lintRules = [])
+    {
+        $this->lintRules = LintRules::from($lintRules);
+    }
+
     public function format(string $source, bool $alignTables = false): string
     {
         return Carve::format($source, new Options(alignTables: $alignTables));
@@ -31,12 +41,20 @@ final class CarveTools
     }
 
     /**
+     * @param string $source
+     * @param string|null $includeRoot
+     * @param string|null $sourcePath
+     * @param array<array-key, \MarkupCarve\Carve\Option\RuleState|string|bool|int|float|null> $rules Rule states over `carve.lint.rules`.
+     *
+     * @throws \InvalidArgumentException
+     *
      * @return list<\MarkupCarve\SymfonyCarve\LintFinding>
      */
-    public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null): array
+    public function lint(string $source, ?string $includeRoot = null, ?string $sourcePath = null, array $rules = []): array
     {
+        $lintRules = $this->lintRules->with(LintRules::from($rules));
         if ($includeRoot === null) {
-            return $this->findings(Carve::lint($source), $source);
+            return $this->findings(Carve::lint($source, $lintRules->options()), $source);
         }
         try {
             $resolver = FileResolver::forRoot($includeRoot);
@@ -44,7 +62,7 @@ final class CarveTools
             throw new InvalidArgumentException('Carve include root: ' . $exception->getMessage(), 0, $exception);
         }
 
-        return $this->findings(Carve::lint($source, new Options(includes: new Includes($resolver, $sourcePath))), $source, $includeRoot);
+        return $this->findings(Carve::lint($source, $lintRules->options(new Includes($resolver, $sourcePath))), $source, $includeRoot);
     }
 
     /**
