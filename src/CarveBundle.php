@@ -47,6 +47,10 @@ final class CarveBundle extends AbstractBundle
                     ->defaultValue('keep-case')
                 ->end()
                 ->booleanNode('source_lines')->defaultFalse()->end()
+                ->booleanNode('roundtrip')
+                    ->info('Emit the HTML carriers that HTML import reads back, such as frontmatter in a template element.')
+                    ->defaultFalse()
+                ->end()
                 ->booleanNode('smart_typography')->defaultTrue()->end()
                 ->enumNode('soft_break_mode')->values(['newline', 'space', 'br'])->defaultValue('newline')->end()
                 ->arrayNode('symbols')
@@ -154,6 +158,7 @@ final class CarveBundle extends AbstractBundle
                 '$labels' => $config['labels'],
                 '$extensions' => $config['extensions'],
                 '$renderers' => $config['renderers'],
+                '$roundtrip' => $config['roundtrip'],
                 '$diagrams' => $config['diagrams'],
                 '$cache' => $cache['enabled'] ? service($cache['pool']) : null,
                 '$cacheTtl' => $cache['ttl'],

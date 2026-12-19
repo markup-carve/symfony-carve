@@ -7,7 +7,9 @@ namespace MarkupCarve\SymfonyCarve\Tests;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
+use MarkupCarve\SymfonyCarve\CarveTools;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 final class RenderOptionsTest extends TestCase
 {
@@ -50,6 +52,33 @@ final class RenderOptionsTest extends TestCase
     public function testSourceLinesAddLineAttributes(): void
     {
         self::assertStringContainsString('data-source-line="1"', (new CarveRenderer(sourceLines: true))->render('# A'));
+    }
+
+    public function testRoundtripKeepsFrontmatterForHtmlImport(): void
+    {
+        $source = "---\ntitle: Hi\n---\n\n# One\n";
+
+        self::assertStringNotContainsString('<template', (new CarveRenderer())->render($source));
+        $html = (new CarveRenderer())->withOptions(['roundtrip' => true])->render($source);
+        self::assertStringStartsWith("<template data-carve-frontmatter>---\ntitle: Hi\n---</template>", $html);
+        self::assertStringStartsWith("---\ntitle: Hi\n---\n", (new CarveTools())->fromHtml($html));
+    }
+
+    public function testRoundtripMarkdownKeepsCarveContainers(): void
+    {
+        $source = "::: note\nx\n:::\n";
+
+        self::assertStringNotContainsString('<!-- carve:', (new CarveRenderer())->renderMarkdown($source));
+        self::assertStringContainsString('<!-- carve: ::: note -->', (new CarveRenderer(roundtrip: true))->renderMarkdown($source));
+    }
+
+    public function testRoundtripIsPartOfTheCacheKey(): void
+    {
+        $cache = new ArrayAdapter();
+        $source = "---\ntitle: Hi\n---\n\n# One\n";
+
+        self::assertStringNotContainsString('<template', (new CarveRenderer(cache: $cache))->render($source));
+        self::assertStringContainsString('<template', (new CarveRenderer(cache: $cache, roundtrip: true))->render($source));
     }
 
     public function testSymbolsReplaceShortcodes(): void
