@@ -19,7 +19,7 @@ use Twig\TwigFunction;
  *   {{ source|carve_format(align_tables = false) }}
  *   {{ carve_file('docs/page.crv') }} below the configured include_root
  *   {% set doc = carve_document(source) %} for the table of contents and frontmatter
- *   carve_lint(source) for lint findings
+ *   carve_lint(source, rules) for lint findings, with optional rule states
  *
  * HTML output is marked safe because the renderer already sanitizes per the
  * configured safe mode. Every other output uses Twig's normal escaping.
@@ -122,15 +122,18 @@ final class CarveExtension extends AbstractExtension
     }
 
     /**
+     * @param string $carve
+     * @param array<string, string|bool> $rules Rule states over `carve.lint.rules`.
+     *
      * @return list<array{line: int, column: int, rule: string, message: string}>
      */
-    public function lint(string $carve): array
+    public function lint(string $carve, array $rules = []): array
     {
         return array_map(static fn ($warning): array => [
             'line' => $warning->line,
             'column' => $warning->column,
             'rule' => $warning->rule,
             'message' => $warning->message,
-        ], $this->tools->lint($carve));
+        ], $this->tools->lint($carve, rules: $rules));
     }
 }

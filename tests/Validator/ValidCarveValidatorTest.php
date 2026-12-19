@@ -55,6 +55,22 @@ final class ValidCarveValidatorTest extends TestCase
         self::assertCount(1, $this->validator()->validate("**bold**\n", new ValidCarve(lint: true)));
     }
 
+    public function testLintRulesTurnStyleChecksOn(): void
+    {
+        $source = "= A\n\n## B\n";
+
+        self::assertCount(0, $this->validator()->validate($source, new ValidCarve(lint: true)));
+        self::assertCount(1, $this->validator()->validate($source, new ValidCarve(lint: true, rules: ['heading-marker-mixed' => 'on'])));
+        self::assertCount(0, $this->validator()->validate("**bold**\n", new ValidCarve(lint: true, rules: ['markdown-strong-double-star' => 'off'])));
+    }
+
+    public function testAnUnknownLintRuleIsADefinitionError(): void
+    {
+        $this->expectException(ConstraintDefinitionException::class);
+
+        new ValidCarve(lint: true, rules: ['heading-marker-mixd' => 'on']);
+    }
+
     public function testCustomMessageReceivesTheError(): void
     {
         $violations = $this->validator()->validate('# T', new ValidCarve(preset: 'minimal', message: 'Bad: {{ error }}'));

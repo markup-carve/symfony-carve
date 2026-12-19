@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Validator;
 
 use Attribute;
+use InvalidArgumentException;
+use MarkupCarve\SymfonyCarve\LintRules;
 use Symfony\Component\Validator\Attribute\HasNamedArguments;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\Exception\ConstraintDefinitionException;
@@ -51,6 +53,11 @@ final class ValidCarve extends Constraint
     public ?int $maxLength = null;
 
     /**
+     * @var array<string, string|bool>
+     */
+    public array $rules = [];
+
+    /**
      * @param bool|null $strict Treat parse warnings as errors.
      * @param bool|null $lint Treat lint findings as errors.
      * @param string|null $preset Profile the markup must fit: full, article, comment or minimal.
@@ -58,6 +65,7 @@ final class ValidCarve extends Constraint
      * @param string|null $message Violation message; `{{ error }}` is replaced with the reason.
      * @param array<string>|null $groups
      * @param mixed $payload
+     * @param array<string, string|bool>|null $rules Lint rule states over `carve.lint.rules`, used with `lint`.
      *
      * @throws \Symfony\Component\Validator\Exception\ConstraintDefinitionException
      */
@@ -70,6 +78,7 @@ final class ValidCarve extends Constraint
         ?string $message = null,
         ?array $groups = null,
         mixed $payload = null,
+        ?array $rules = null,
     ) {
         parent::__construct(null, $groups, $payload);
 
@@ -77,6 +86,7 @@ final class ValidCarve extends Constraint
         $this->lint = $lint ?? $this->lint;
         $this->preset = $preset;
         $this->maxLength = $maxLength;
+        $this->rules = $rules ?? $this->rules;
         $this->message = $message ?? $this->message;
 
         if ($preset !== null && !in_array($preset, ['full', 'article', 'comment', 'minimal'], true)) {
@@ -84,6 +94,11 @@ final class ValidCarve extends Constraint
         }
         if ($maxLength !== null && $maxLength < 0) {
             throw new ConstraintDefinitionException('The Carve maximum length must not be negative.');
+        }
+        try {
+            LintRules::from($this->rules);
+        } catch (InvalidArgumentException $exception) {
+            throw new ConstraintDefinitionException($exception->getMessage(), 0, $exception);
         }
     }
 }

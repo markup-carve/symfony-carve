@@ -60,7 +60,7 @@ final class ValidCarveValidator extends ConstraintValidator
             return;
         }
         if ($constraint->lint) {
-            $finding = $this->tools->lint($value)[0] ?? null;
+            $finding = $this->tools->lint($value, rules: $constraint->rules)[0] ?? null;
             if ($finding !== null) {
                 $this->fail($constraint, $finding->message, ValidCarve::INVALID_ERROR);
             }

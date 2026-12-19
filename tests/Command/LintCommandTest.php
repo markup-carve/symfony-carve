@@ -45,6 +45,33 @@ final class LintCommandTest extends CommandTestCase
         self::assertStringContainsString('part.crv:1:1', $tester->getDisplay());
     }
 
+    public function testRuleOptionsTurnRulesOnAndOff(): void
+    {
+        $doc = $this->file('doc.crv', "= A\n\n## B\n");
+
+        $tester = new CommandTester(new LintCommand(new CarveTools()));
+        self::assertSame(Command::SUCCESS, $tester->execute(['paths' => [$doc]]));
+        self::assertSame(Command::FAILURE, $tester->execute(['paths' => [$doc], '--rule' => ['heading-marker-mixed']]));
+        self::assertStringContainsString('doc.crv:1:1', $tester->getDisplay());
+        self::assertStringContainsString('heading-marker-mixed', $tester->getDisplay());
+
+        $configured = new CommandTester(new LintCommand(new CarveTools(['heading-marker-mixed' => 'on'])));
+        self::assertSame(Command::FAILURE, $configured->execute(['paths' => [$doc]]));
+        self::assertSame(Command::SUCCESS, $configured->execute(['paths' => [$doc], '--rule' => ['heading-marker-mixed=off']]));
+    }
+
+    public function testAnInvalidRuleOptionFails(): void
+    {
+        $doc = $this->file('doc.crv', "# Clean\n");
+        $tester = new CommandTester(new LintCommand(new CarveTools()));
+
+        self::assertSame(Command::FAILURE, $tester->execute(['paths' => [$doc], '--rule' => ['no-such-rule']]));
+        self::assertStringContainsString('not known', $tester->getDisplay());
+        // A later valid option for the same rule does not hide the invalid state.
+        self::assertSame(Command::FAILURE, $tester->execute(['paths' => [$doc], '--rule' => ['plus-attach=maybe', 'plus-attach=on']]));
+        self::assertStringContainsString('must be "on" or "off"', $tester->getDisplay());
+    }
+
     public function testAMissingPathOrBadRootFails(): void
     {
         $tester = new CommandTester(new LintCommand(new CarveTools()));

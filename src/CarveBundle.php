@@ -78,6 +78,26 @@ final class CarveBundle extends AbstractBundle
                     ->info('Absolute containment root for opt-in file includes.')
                     ->defaultNull()
                 ->end()
+                ->arrayNode('lint')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->arrayNode('rules')
+                            ->info('Lint rule ids turned on or off for carve:lint, carve_lint() and ValidCarve, such as heading-marker-mixed: on.')
+                            ->useAttributeAsKey('id')
+                            // Rule ids are kebab-case; the default key normalization would turn them into snake_case.
+                            ->normalizeKeys(false)
+                            ->scalarPrototype()->end()
+                            ->defaultValue([])
+                            ->validate()
+                                ->always(static function (array $rules): array {
+                                    LintRules::from($rules);
+
+                                    return $rules;
+                                })
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('cache')
                     ->info('Cache rendered HTML in a Symfony cache pool, keyed by source and render options.')
                     ->addDefaultsIfNotSet()
@@ -142,7 +162,11 @@ final class CarveBundle extends AbstractBundle
             ])
             ->public();
 
-        $services->set(CarveTools::class)->public();
+        /** @var array{rules: array<string, string|bool|int|float|null>} $lint */
+        $lint = $config['lint'];
+        $services->set(CarveTools::class)
+            ->args(['$lintRules' => $lint['rules']])
+            ->public();
 
         foreach ([RenderCommand::class, LintCommand::class, FormatCommand::class, ConvertCommand::class] as $command) {
             $services->set($command)->autowire()->tag('console.command');

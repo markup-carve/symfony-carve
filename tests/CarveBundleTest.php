@@ -84,6 +84,44 @@ final class CarveBundleTest extends TestCase
         $this->process($config);
     }
 
+    public function testLintRulesKeepTheirKebabCaseIds(): void
+    {
+        self::assertSame(['lint' => ['rules' => []]], ['lint' => $this->process([])['lint']]);
+
+        $config = $this->process(['lint' => ['rules' => ['heading-marker-mixed' => 'on', 'plus-attach' => false]]]);
+        self::assertSame(['heading-marker-mixed' => 'on', 'plus-attach' => false], $config['lint']['rules']);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function invalidLintRules(): array
+    {
+        return [
+            'unknown rule' => [['heading-marker-mixd' => 'on']],
+            'bad state' => [['heading-marker-mixed' => 'yes']],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $rules
+     */
+    #[DataProvider('invalidLintRules')]
+    public function testInvalidLintRulesAreRejected(array $rules): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->process(['lint' => ['rules' => $rules]]);
+    }
+
+    public function testTheConfiguredLintRulesReachTheTools(): void
+    {
+        $tools = $this->container(['lint' => ['rules' => ['heading-marker-mixed' => 'on']]])->get(CarveTools::class);
+        self::assertInstanceOf(CarveTools::class, $tools);
+
+        self::assertSame('heading-marker-mixed', $tools->lint("= A\n\n## B\n")[0]->rule ?? null);
+    }
+
     public function testRawHtmlCanBeExplicitlyDisabled(): void
     {
         // C2-H-127: rawHtml is the safe-mode switch and defaults off.

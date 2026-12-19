@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MarkupCarve\SymfonyCarve\Command;
 
+use InvalidArgumentException;
 use MarkupCarve\SymfonyCarve\CarveTools;
+use MarkupCarve\SymfonyCarve\LintRules;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -25,12 +27,28 @@ final class LintCommand extends Command
     {
         $this
             ->addArgument('paths', InputArgument::REQUIRED | InputArgument::IS_ARRAY, 'Files or directories (directories are searched for *.crv)')
-            ->addOption('include-root', null, InputOption::VALUE_REQUIRED, 'Also lint the files that include directives pull in from below this root');
+            ->addOption('include-root', null, InputOption::VALUE_REQUIRED, 'Also lint the files that include directives pull in from below this root')
+            ->addOption('rule', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Turn a rule on (heading-marker-mixed) or set its state (plus-attach=off), over carve.lint.rules');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
+        $rules = [];
+        /** @var array<string> $options */
+        $options = (array)$input->getOption('rule');
+        foreach ($options as $option) {
+            [$id, $state] = array_pad(explode('=', $option, 2), 2, 'on');
+            try {
+                // Checked one by one: a later option for the same rule would hide an invalid state.
+                LintRules::from([$id => $state]);
+            } catch (InvalidArgumentException $exception) {
+                $io->error($exception->getMessage());
+
+                return Command::FAILURE;
+            }
+            $rules[$id] = $state;
+        }
         $includeRoot = $input->getOption('include-root');
         $includeRoot = is_string($includeRoot) && $includeRoot !== '' ? $includeRoot : null;
         if ($includeRoot !== null) {
@@ -56,7 +74,7 @@ final class LintCommand extends Command
                 continue;
             }
             $path = $includeRoot === null ? $file : ((string)realpath($file) ?: $file);
-            foreach ($this->tools->lint($source, $includeRoot, $includeRoot === null ? null : $path) as $warning) {
+            foreach ($this->tools->lint($source, $includeRoot, $includeRoot === null ? null : $path, $rules) as $warning) {
                 $location = sprintf('%s:%d:%d', $warning->file ?? $path, $warning->line, $warning->column);
                 // A file that is both linted and included by another one would report twice.
                 $rows[$location . "\0" . $warning->rule . "\0" . $warning->message] = [$location, $warning->rule, $warning->message];

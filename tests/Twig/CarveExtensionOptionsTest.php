@@ -69,6 +69,15 @@ final class CarveExtensionOptionsTest extends TestCase
         self::assertMatchesRegularExpression('/^[a-z-]+@1/', $out);
     }
 
+    public function testCarveLintTakesRuleStates(): void
+    {
+        $template = '{% for f in carve_lint(source, rules) %}{{ f.rule }}@{{ f.line }}{% endfor %}';
+        $source = "= A\n\n## B\n";
+
+        self::assertSame('', $this->render($template, ['source' => $source, 'rules' => []]));
+        self::assertSame('heading-marker-mixed@1', $this->render($template, ['source' => $source, 'rules' => ['heading-marker-mixed' => 'on']]));
+    }
+
     public function testCarveFileRendersRelativeToTheIncludeRoot(): void
     {
         $root = sys_get_temp_dir() . '/symfony-carve-twig-' . bin2hex(random_bytes(4));
