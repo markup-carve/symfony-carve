@@ -90,6 +90,7 @@ final class CarveRenderer
         'smart_typography' => 'smartTypography',
         'soft_break_mode' => 'softBreak',
         'renderers' => 'renderers',
+        'roundtrip' => 'roundtrip',
     ];
 
     private readonly ?IncludeResolver $includeResolver;
@@ -145,6 +146,7 @@ final class CarveRenderer
      * @param string|null $cacheVersion
      * @param string $softBreak
      * @param array<string, mixed> $renderers
+     * @param bool $roundtrip Emit the carriers HTML import reads back, such as frontmatter in a `<template>`.
      */
     public function __construct(
         private readonly bool $rawHtml = false,
@@ -168,6 +170,7 @@ final class CarveRenderer
         private readonly ?string $cacheVersion = null,
         private readonly string $softBreak = 'newline',
         private readonly array $renderers = [],
+        private readonly bool $roundtrip = false,
     ) {
         $this->arguments = get_defined_vars();
         if (preg_match('/[{}()\/\\\\@:]/', $cachePrefix) === 1) {
@@ -250,6 +253,7 @@ final class CarveRenderer
             Carve::class, InstalledVersions::getReference('markup-carve/carve-php'),
             $rawHtml, $urlPolicy, $profile, $includeRoot, $mode, $sections,
             $headingIds, $symbols, $sourceLines, $smartTypography, $softBreak, $labels, $diagrams, $extensionState, $cacheVersion,
+            $roundtrip,
         ]));
     }
 
@@ -436,6 +440,7 @@ final class CarveRenderer
                 smartTypography: $this->smartTypography,
                 urlPolicy: $this->typedUrlPolicy(),
                 headingShift: $target === 'markdown' ? $this->engineHeadingShift : OptionDefault::Unset,
+                roundtrip: $target === 'markdown' ? $this->roundtrip : OptionDefault::Unset,
             );
 
         return Carve::writeTo($writerTarget, Carve::parse($source, $this->parseOptions($includes)), $writerOptions, $registry);
@@ -524,6 +529,7 @@ final class CarveRenderer
             renderers: $this->engineRenderers,
             urlPolicy: $this->typedUrlPolicy(),
             includes: $includes,
+            roundtrip: $this->roundtrip,
         );
     }
 

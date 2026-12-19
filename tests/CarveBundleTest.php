@@ -49,6 +49,7 @@ final class CarveBundleTest extends TestCase
         self::assertTrue($config['sections']);
         self::assertSame('keep-case', $config['heading_ids']);
         self::assertFalse($config['source_lines']);
+        self::assertFalse($config['roundtrip']);
         self::assertTrue($config['smart_typography']);
         self::assertSame([], $config['symbols']);
         self::assertSame([], $config['labels']);
@@ -69,6 +70,7 @@ final class CarveBundleTest extends TestCase
             'profile bad' => [['profile' => 'shout']],
             'smart_typography' => [['smart_typography' => 'yes']],
             'sections string' => [['sections' => 'yes']],
+            'roundtrip string' => [['roundtrip' => 'yes']],
             'cache ttl' => [['cache' => ['ttl' => 0]]],
         ];
     }
@@ -120,6 +122,14 @@ final class CarveBundleTest extends TestCase
         self::assertInstanceOf(CarveTools::class, $tools);
 
         self::assertSame('heading-marker-mixed', $tools->lint("= A\n\n## B\n")[0]->rule ?? null);
+    }
+
+    public function testRoundtripReachesTheRenderer(): void
+    {
+        $renderer = $this->container(['roundtrip' => true])->get(CarveRenderer::class);
+        self::assertInstanceOf(CarveRenderer::class, $renderer);
+
+        self::assertStringStartsWith('<template data-carve-frontmatter>', $renderer->render("---\ntitle: Hi\n---\n\n# One\n"));
     }
 
     public function testRawHtmlCanBeExplicitlyDisabled(): void
