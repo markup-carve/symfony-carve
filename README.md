@@ -26,6 +26,18 @@ Requires PHP `^8.2` and Symfony `^6.4` or `^7.0`. The Twig filter also requires 
 
 Raw HTML is disabled and the Carve URL policy denies unsafe schemes by default. See [configuration](https://markup-carve.github.io/symfony-carve/guide/configuration) for these settings.
 
+Style lint rules such as `heading-marker-mixed` are off by default; turn them on for `carve:lint`, `carve_lint()` and `ValidCarve` with `carve.lint.rules`:
+
+```yaml
+# config/packages/carve.yaml
+carve:
+  lint:
+    rules:
+      heading-marker-mixed: on
+```
+
+See [lint rules](https://markup-carve.github.io/symfony-carve/guide/lint) for per-call states and `carve:lint --rule`.
+
 ## Documentation
 
 - [Symfony Carve documentation](https://markup-carve.github.io/symfony-carve/)
