@@ -6,6 +6,8 @@ namespace MarkupCarve\SymfonyCarve\Tests;
 
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\QuoteGlyphs;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -112,5 +114,20 @@ final class Engine021Test extends TestCase
         self::assertSame(['A -- B'], $texts(new CarveRenderer(smartTypography: false), "= A -- B\n"));
         // The permalink transform freezes references into links under the key it marks its own anchor with.
         self::assertSame(['One', 'See One'], $texts(new CarveRenderer(extensions: ['heading_permalinks']), "= One\n\n== See </#One>\n"));
+    }
+
+    #[Test]
+    public function testTheTocLinksToAHeadingWithCustomQuotes(): void
+    {
+        $extension = new ExtensionDefinition(
+            'test.quotes',
+            '1',
+            quotes: new QuoteGlyphs('«', '»', '‹', '›'),
+            documentTransform: static fn (Document $view): Document => $view,
+            apostrophe: 'ʼ',
+        );
+        $result = (new CarveRenderer(extensions: [$extension]))->renderResult("= It's\n");
+
+        self::assertStringContainsString('id="' . $result->toc()[0]['id'] . '"', $result->html);
     }
 }

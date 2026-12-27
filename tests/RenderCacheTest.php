@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace MarkupCarve\SymfonyCarve\Tests;
 
+use Closure;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\NodeRenderer;
+use MarkupCarve\Carve\Extension\Output\OutputNode;
+use MarkupCarve\Carve\Extension\Output\Text;
+use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -149,5 +155,34 @@ final class RenderCacheTest extends TestCase
         new CarveRenderer(extensions: [$provider], cache: new ArrayAdapter(), cacheVersion: '1');
 
         self::assertSame(1, $provider->calls);
+    }
+
+    public function testAnonymousRenderersDoNotShareAnEntry(): void
+    {
+        $one = new class (static fn (): string => 'One') implements NodeRenderer {
+            public function __construct(private Closure $text)
+            {
+            }
+
+            public function render(Node $node, RenderHost $host): OutputNode
+            {
+                return new Text(($this->text)());
+            }
+        };
+        $two = new class (static fn (): string => 'Two') implements NodeRenderer {
+            public function __construct(private Closure $text)
+            {
+            }
+
+            public function render(Node $node, RenderHost $host): OutputNode
+            {
+                return new Text(($this->text)());
+            }
+        };
+        $pool = new ArrayAdapter();
+        foreach (['One' => $one, 'Two' => $two] as $text => $renderer) {
+            $carve = new CarveRenderer(extensions: ['table_of_contents'], renderers: ['carve.toc' => $renderer], cache: $pool, cacheVersion: '1');
+            self::assertStringStartsWith($text, $carve->render("= Hi\n"));
+        }
     }
 }

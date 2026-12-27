@@ -283,7 +283,7 @@ final class CarveRenderer
             return [$value::class, array_map(self::identity(...), get_object_vars($value))];
         }
 
-        return get_debug_type($value);
+        return is_object($value) ? $value::class : get_debug_type($value);
     }
 
     /**
@@ -573,7 +573,7 @@ final class CarveRenderer
                 }
                 if ($entry->documentTransform !== null) {
                     $transforms[] = new DocumentTransform($entry->name, $entry->documentTransform);
-                    $entry = new ExtensionDefinition($entry->name, $entry->version, $entry->slots, $entry->matcher, $entry->parent, $entry->transform, $entry->renderer, $entry->buildTimeRenderer, $entry->semanticKeys, $entry->quotes, null, $entry->exporters, $entry->apostrophe, $entry->trustedRaw);
+                    $entry = new ExtensionDefinition($entry->name, $entry->version, $entry->slots, $entry->matcher, $entry->parent, $entry->transform, $entry->renderer, $entry->buildTimeRenderer, $entry->semanticKeys, $entry->quotes, null, $entry->exporters, trustedRaw: $entry->trustedRaw);
                 }
                 $definitions[] = $entry;
             }
@@ -832,14 +832,14 @@ final class CarveRenderer
     /**
      * @param array<string> $targets
      *
-     * @return array<string, string|null>
+     * @return array<string, array{string|null, string|null}>
      */
     private function dependencyStates(array $targets): array
     {
         $states = [];
         foreach ($targets as $target) {
             $path = $this->canonicalInRoot($target);
-            $states[$target] = $path !== null && is_file($path) ? (hash_file('xxh3', $path) ?: null) : null;
+            $states[$target] = [$path, $path !== null && is_file($path) ? (hash_file('xxh3', $path) ?: null) : null];
         }
 
         return $states;

@@ -76,4 +76,20 @@ final class IncludeReportTest extends CommandTestCase
 
         self::assertSame('<p>Part.</p>', (new CarveRenderer(includeRoot: $this->dir))->renderFile($main));
     }
+
+    public function testARetargetedLinkUpdatesTheReportedPath(): void
+    {
+        mkdir($this->dir . '/a');
+        mkdir($this->dir . '/b');
+        symlink($this->dir . '/a', $this->dir . '/current');
+        $main = $this->file('main.crv', "{{ current/later.crv }}\n");
+        $renderer = new CarveRenderer(includeRoot: $this->dir, cache: new ArrayAdapter());
+        self::assertSame('a/later.crv', $renderer->renderFileWithReport($main)['dependencies'][0]['path']);
+
+        unlink($this->dir . '/current');
+        symlink($this->dir . '/b', $this->dir . '/current');
+        clearstatcache(true);
+        self::assertSame('b/later.crv', $renderer->renderFileWithReport($main)['dependencies'][0]['path']);
+        unlink($this->dir . '/current');
+    }
 }
