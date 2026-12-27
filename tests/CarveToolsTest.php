@@ -106,4 +106,12 @@ final class CarveToolsTest extends TestCase
 
         (new CarveTools())->import('x', 'rst');
     }
+
+    public function testLintColumnsCountCharacters(): void
+    {
+        $finding = (new CarveTools())->lint("First\r\n\r\né🌍 **x**\r\n")[0];
+
+        self::assertSame([3, 4], [$finding->line, $finding->column]);
+        self::assertSame(1, (new CarveTools())->lint("\xEF\xBB\xBF**x**\n")[0]->column);
+    }
 }

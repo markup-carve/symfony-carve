@@ -115,4 +115,13 @@ final class ValidCarveValidatorTest extends TestCase
     {
         return Validation::createValidator();
     }
+
+    public function testUnrelatedLossesDoNotHideDisallowedMarkup(): void
+    {
+        $source = str_repeat("[go](file:///docs/report.pdf)\n\n", 100) . "= Title\n";
+        $violations = $this->validator()->validate($source, new ValidCarve(preset: 'comment'));
+
+        self::assertCount(1, $violations);
+        self::assertSame(ValidCarve::DISALLOWED_ERROR, $violations->get(0)->getCode());
+    }
 }

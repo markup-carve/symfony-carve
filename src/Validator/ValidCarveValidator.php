@@ -41,7 +41,9 @@ final class ValidCarveValidator extends ConstraintValidator
         }
 
         try {
-            $result = Carve::renderWithDiagnostics($value, new Options(profile: RenderProfile::from($constraint->preset ?? 'full')));
+            // The engine lists 100 losses by default, so unrelated ones could hide a degraded construct.
+            $options = new Options(profile: RenderProfile::from($constraint->preset ?? 'full'), maxLosses: PHP_INT_MAX);
+            $result = Carve::renderWithDiagnostics($value, $options);
         } catch (CarveException $exception) {
             $this->fail($constraint, $exception->getMessage(), ValidCarve::INVALID_ERROR);
 

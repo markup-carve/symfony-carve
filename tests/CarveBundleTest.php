@@ -228,4 +228,17 @@ final class CarveBundleTest extends TestCase
 
         return $container;
     }
+
+    public function testAuthoredNamesKeepTheirHyphens(): void
+    {
+        $config = $this->process([
+            'symbols' => ['thumbs-up' => '+1'],
+            'labels' => ['acme.my-label' => 'Label'],
+            'renderers' => ['acme.my-extension' => 'standard'],
+        ]);
+
+        self::assertSame(['thumbs-up' => '+1'], $config['symbols']);
+        self::assertSame(['acme.my-label' => 'Label'], $config['labels']);
+        self::assertSame(['acme.my-extension' => 'standard'], $config['renderers']);
+    }
 }

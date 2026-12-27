@@ -91,4 +91,13 @@ final class RenderCommandTest extends CommandTestCase
         self::assertSame(Command::FAILURE, $tester->execute(['path' => $this->file('a.crv', "x\n"), '--format' => 'pdf']));
         self::assertStringContainsString('Unknown Carve output format', $tester->getDisplay());
     }
+
+    public function testPrintsConsoleMarkupUnchanged(): void
+    {
+        $path = $this->file('a.crv', "\\</#id> <info>abc</info>\n");
+        $tester = new CommandTester(new RenderCommand(new CarveRenderer()));
+
+        $tester->execute(['path' => $path, '--format' => 'markdown']);
+        self::assertSame((new CarveRenderer())->renderFileAs($path, 'markdown'), $tester->getDisplay());
+    }
 }

@@ -46,6 +46,7 @@
         "twig/twig": "^3.0"
     },
     "suggest": {
+        "ext-dom": "To convert HTML, Markdown and Djot into Carve",
         "symfony/cache": "To cache rendered HTML through a cache pool",
         "symfony/twig-bundle": "To use the {{ value|carve }} Twig filter and carve() function",
         "symfony/validator": "To use the ValidCarve constraint",

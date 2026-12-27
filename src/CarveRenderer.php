@@ -20,6 +20,7 @@ use MarkupCarve\Carve\Ast\Node\HardBreak as HardBreakNode;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Image;
 use MarkupCarve\Carve\Ast\Node\InlineExtension;
+use MarkupCarve\Carve\Ast\Node\InlineFootnote;
 use MarkupCarve\Carve\Ast\Node\LiteralInline;
 use MarkupCarve\Carve\Ast\Node\Math;
 use MarkupCarve\Carve\Ast\Node\Mention;
@@ -30,6 +31,7 @@ use MarkupCarve\Carve\Ast\Node\Symbol;
 use MarkupCarve\Carve\Ast\Node\Tag;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
+use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\CarveException;
 use MarkupCarve\Carve\CarveRenderError;
@@ -92,6 +94,13 @@ final class CarveRenderer
         'renderers' => 'renderers',
         'roundtrip' => 'roundtrip',
     ];
+
+    /**
+     * C2-N-061: the include warnings one report lists; the others are counted.
+     *
+     * @var int
+     */
+    private const MAX_INCLUDE_WARNINGS = 100;
 
     private readonly ?IncludeResolver $includeResolver;
 
@@ -244,17 +253,37 @@ final class CarveRenderer
         try {
             $extensionState = serialize([$extensions, $writers, $renderers]);
         } catch (Throwable) {
-            $extensionState = array_map(static fn (mixed $entry): string => is_object($entry) ? $entry::class : serialize($entry), $extensions);
-            $extensionState[] = array_map(static fn (mixed $entry): string => is_object($entry) ? $entry::class : serialize($entry), $renderers);
+            $extensionState = self::identity([$extensions, $writers, $renderers, $this->engineDefinitions, $this->engineTransforms]);
             $cacheable = $cacheVersion !== null;
         }
         $this->activeCache = $cacheable ? $cache : null;
         $this->cacheSignature = hash('xxh3', serialize([
             Carve::class, InstalledVersions::getReference('markup-carve/carve-php'),
+            InstalledVersions::isInstalled('markup-carve/symfony-carve') ? InstalledVersions::getReference('markup-carve/symfony-carve') : null,
             $rawHtml, $urlPolicy, $profile, $includeRoot, $mode, $sections,
             $headingIds, $symbols, $sourceLines, $smartTypography, $softBreak, $labels, $diagrams, $extensionState, $cacheVersion,
             $roundtrip,
         ]));
+    }
+
+    /**
+     * What a cache key can tell about a value that holds a closure: every part that serializes, and the class name of
+     * the rest, which `cache.version` covers.
+     */
+    private static function identity(mixed $value): mixed
+    {
+        try {
+            return serialize($value);
+        } catch (Throwable) {
+        }
+        if (is_array($value)) {
+            return array_map(self::identity(...), $value);
+        }
+        if ($value instanceof ExtensionDefinition || $value instanceof DocumentTransform) {
+            return [$value::class, array_map(self::identity(...), get_object_vars($value))];
+        }
+
+        return is_object($value) ? $value::class : get_debug_type($value);
     }
 
     /**
@@ -299,6 +328,10 @@ final class CarveRenderer
             $toc = [];
             $frontmatter = null;
             $this->collectMetadata($view ?? $tree, $toc, $frontmatter);
+            if (in_array($this->profile, ['comment', 'minimal'], true)) {
+                // C2-H-160: these profiles write every heading as plain text, so no entry would have a target.
+                $toc = [];
+            }
 
             return new RenderedCarve($carve, $html, $toc, $frontmatter);
         });
@@ -358,24 +391,32 @@ final class CarveRenderer
         }
         $key = hash('xxh3', serialize([$sourcePath, hash('xxh3', $source)]));
         $compute = function () use ($sourcePath, $source): array {
-            $includes = new Includes($this->includeResolver, $sourcePath);
-            $options = $this->options($includes);
+            $includes = new Includes($this->includeResolver, $this->entryIdentity($sourcePath));
+            $options = $this->options($includes, PHP_INT_MAX);
             $result = $this->renderEngineResult($source, $options);
             $deps = Carve::includeDependencies($source, $this->parseOptions($includes));
+            $unresolved = array_values(array_filter($result->diagnostics, static fn (Diagnostic $d): bool => $d->code->value === 'include-unresolved'));
             $warnings = [];
-            foreach ($result->diagnostics as $diagnostic) {
-                if ($diagnostic->code->value === 'include-unresolved') {
-                    $warnings[] = $this->warning($diagnostic, $sourcePath, $source);
-                }
+            $positions = [];
+            foreach (array_slice($unresolved, 0, self::MAX_INCLUDE_WARNINGS) as $diagnostic) {
+                $warnings[] = $this->warning($diagnostic, $sourcePath, $source, $positions);
             }
             $dependencies = [];
             $targets = [];
             foreach ($deps as $dependency) {
-                $target = $dependency->file ?? $this->missingTarget($dependency);
+                if (!$dependency->read && preg_match('~^[A-Za-z][A-Za-z0-9+.-]*:~', $dependency->path) === 1) {
+                    // The resolver refuses a path with a scheme without looking for a file, so there is none to watch.
+                    $dependencies[] = ['path' => $dependency->path, 'resolved' => false];
+
+                    continue;
+                }
+                $target = $this->dependencyTarget($dependency);
                 $targets[] = $target;
-                $dependencies[] = ['path' => $this->containedIdentity($target) ?? self::OUTSIDE_ROOT, 'resolved' => $dependency->read];
+                $path = $this->containedIdentity($this->canonicalInRoot($target) ?? $target);
+                $dependencies[] = ['path' => $path ?? self::OUTSIDE_ROOT, 'resolved' => $dependency->read];
             }
-            $report = ['value' => $result->html, 'warnings' => $warnings, 'dependencies' => $dependencies, 'suppressedWarnings' => 0];
+            $suppressed = count($unresolved) - count($warnings);
+            $report = ['value' => $result->html, 'warnings' => $warnings, 'dependencies' => $dependencies, 'suppressedWarnings' => $suppressed];
 
             return ['report' => $report, 'states' => $this->dependencyStates($targets)];
         };
@@ -391,30 +432,77 @@ final class CarveRenderer
         return $entry['report'];
     }
 
-    private function missingTarget(IncludeDependency $dependency): string
+    /**
+     * The root-relative path of an entry file, spelled as the resolver spells an included one, so a cycle is seen.
+     */
+    private function entryIdentity(string $sourcePath): string
     {
-        $from = $dependency->from;
-        $path = $dependency->path;
-        if (str_starts_with($path, '/')) {
-            return $path;
-        }
-        $base = is_string($from) ? dirname($from) : (string)$this->includeRootReal;
-
-        return $base . DIRECTORY_SEPARATOR . $path;
+        return substr($sourcePath, strlen((string)$this->includeRootReal) + 1);
     }
 
     /**
+     * The path the resolver tried, before `..` and links are resolved.
+     */
+    private function dependencyTarget(IncludeDependency $dependency): string
+    {
+        if ($dependency->file !== null) {
+            return $this->includeRootReal . '/' . $dependency->file;
+        }
+        if (str_starts_with($dependency->path, '/')) {
+            return $dependency->path;
+        }
+        $directory = $dependency->from === null || !str_contains($dependency->from, '/') ? '' : '/' . dirname($dependency->from);
+
+        return $this->includeRootReal . $directory . '/' . $dependency->path;
+    }
+
+    /**
+     * The path a target has, or would have once it exists, when that is inside the include root (C2-N-012): links are
+     * resolved in the part that exists, and the names behind it are applied to the result.
+     */
+    private function canonicalInRoot(string $target): ?string
+    {
+        $missing = [];
+        $existing = $target;
+        while (!file_exists($existing) && !is_link($existing)) {
+            $parent = dirname($existing);
+            if ($parent === $existing) {
+                return null;
+            }
+            $missing[] = basename($existing);
+            $existing = $parent;
+        }
+        $canonical = realpath($existing);
+        if ($canonical === false) {
+            return null;
+        }
+        foreach (array_reverse($missing) as $name) {
+            $canonical = match ($name) {
+                '.' => $canonical,
+                '..' => dirname($canonical),
+                default => rtrim($canonical, '/') . '/' . $name,
+            };
+        }
+
+        return str_starts_with($canonical, $this->includeRootReal . '/') ? $canonical : null;
+    }
+
+    /**
+     * @param \MarkupCarve\Carve\Diagnostics\Diagnostic $diagnostic
+     * @param string $sourcePath
+     * @param string $source
+     * @param array<string, \MarkupCarve\SymfonyCarve\SourcePositions> $positions The files read for earlier warnings.
+     *
      * @return array{rule: string, message: string, file: string|null, line: int, column: int}
      */
-    private function warning(Diagnostic $diagnostic, string $sourcePath, string $source): array
+    private function warning(Diagnostic $diagnostic, string $sourcePath, string $source, array &$positions): array
     {
-        $file = $diagnostic->file ?? $sourcePath;
-        $content = $file === $sourcePath ? $source : @file_get_contents((string)$this->includeRootReal . '/' . $file);
-        $offset = $diagnostic->range === null ? -1 : $diagnostic->range->startOffset;
-        $prefix = is_string($content) && $offset >= 0 ? substr($content, 0, $offset) : '';
-        $line = substr_count($prefix, "\n") + 1;
-        $last = strrpos($prefix, "\n");
-        $column = strlen($last === false ? $prefix : substr($prefix, $last + 1)) + 1;
+        $entry = $this->entryIdentity($sourcePath);
+        $file = $diagnostic->file ?? $entry;
+        $positions[$file] ??= new SourcePositions(
+            $file === $entry ? $source : (string)@file_get_contents($this->includeRootReal . '/' . $file),
+        );
+        [$line, $column] = $positions[$file]->at($diagnostic->range->startOffset ?? 0);
 
         return [
             'rule' => $diagnostic->code->value,
@@ -433,10 +521,11 @@ final class CarveRenderer
             throw new RuntimeException(sprintf('Carve %s writer not available yet.', $target));
         }
         $includes = $path !== null && $this->includeResolver !== null
-            ? new Includes($this->includeResolver, $path) : null;
+            ? new Includes($this->includeResolver, $this->entryIdentity($path)) : null;
         $writerOptions = $writerTarget === $target && !in_array($target, ['markdown', 'plain', 'ansi'], true)
             ? $this->options($includes)
             : new Options(
+                extensions: $this->engineDefinitions,
                 smartTypography: $this->smartTypography,
                 urlPolicy: $this->typedUrlPolicy(),
                 headingShift: $target === 'markdown' ? $this->engineHeadingShift : OptionDefault::Unset,
@@ -490,7 +579,7 @@ final class CarveRenderer
                 }
                 if ($entry->documentTransform !== null) {
                     $transforms[] = new DocumentTransform($entry->name, $entry->documentTransform);
-                    $entry = new ExtensionDefinition($entry->name, $entry->version, $entry->slots, $entry->matcher, $entry->parent, $entry->transform, $entry->renderer, $entry->buildTimeRenderer, $entry->semanticKeys, $entry->quotes);
+                    $entry = new ExtensionDefinition($entry->name, $entry->version, $entry->slots, $entry->matcher, $entry->parent, $entry->transform, $entry->renderer, $entry->buildTimeRenderer, $entry->semanticKeys, $entry->quotes, null, $entry->exporters, trustedRaw: $entry->trustedRaw);
                 }
                 $definitions[] = $entry;
             }
@@ -502,7 +591,7 @@ final class CarveRenderer
         return [$definitions, $transforms];
     }
 
-    private function options(?Includes $includes = null): Options
+    private function options(?Includes $includes = null, OptionDefault|int $maxLosses = OptionDefault::Unset): Options
     {
         try {
             $profile = RenderProfile::from($this->profile ?? 'full');
@@ -520,6 +609,7 @@ final class CarveRenderer
             sections: $this->sections,
             headingIds: $headingIds,
             headingShift: $this->engineHeadingShift,
+            maxLosses: $maxLosses,
             symbols: $this->symbols,
             sourceLines: $this->sourceLines,
             smartTypography: $this->smartTypography,
@@ -650,7 +740,13 @@ final class CarveRenderer
 
     private function plainText(TypedNode $node): string
     {
-        if ($node instanceof Attributed && isset($node->nodeData()?->items['carve.headingPermalinks'])) {
+        // C2-H-143: a note is not part of the heading text.
+        if ($node instanceof InlineFootnote) {
+            return '';
+        }
+        // The transform marks its anchor and the references it froze under one key; only the anchor has no text.
+        $permalink = $node instanceof Attributed ? $node->nodeData()->items['carve.headingPermalinks'] ?? null : null;
+        if ($permalink instanceof JsonValue && $permalink->json === '"chrome"') {
             return '';
         }
         $children = $node instanceof InlineExtension
@@ -674,7 +770,7 @@ final class CarveRenderer
         return match (true) {
             $node instanceof Text, $node instanceof Code, $node instanceof LiteralInline, $node instanceof Math => $node->value,
             $node instanceof Image => $node->alt ?? '',
-            $node instanceof SmartPunctuation => $node->glyph,
+            $node instanceof SmartPunctuation => $this->smartTypography ? $node->glyph : $node->source,
             $node instanceof Symbol => $this->symbols[$node->name] ?? ':' . $node->name . ':',
             $node instanceof Mention => $node->label ?? '@' . $node->target,
             $node instanceof Tag => '#' . $node->name,
@@ -742,18 +838,14 @@ final class CarveRenderer
     /**
      * @param array<string> $targets
      *
-     * @return array<string, string|null>
+     * @return array<string, array{string|null, string|null}>
      */
     private function dependencyStates(array $targets): array
     {
-        $root = (string)$this->includeRootReal;
         $states = [];
         foreach ($targets as $target) {
-            $contained = $this->containedIdentity($target);
-            $candidate = $contained === null || $contained === self::OUTSIDE_ROOT ? null : $root . DIRECTORY_SEPARATOR . $contained;
-            $resolved = $candidate === null ? false : realpath($candidate);
-            $inside = $resolved !== false && ($resolved === $root || str_starts_with($resolved, $root . DIRECTORY_SEPARATOR));
-            $states[$target] = $inside && is_file($resolved) ? (hash_file('xxh3', $resolved) ?: null) : null;
+            $path = $this->canonicalInRoot($target);
+            $states[$target] = [$path, $path !== null && is_file($path) ? (hash_file('xxh3', $path) ?: null) : null];
         }
 
         return $states;

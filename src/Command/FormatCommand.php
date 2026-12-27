@@ -71,7 +71,7 @@ final class FormatCommand extends Command
 
                 continue;
             }
-            $io->write($formatted);
+            $io->write($formatted, false, OutputInterface::OUTPUT_RAW);
         }
 
         if ($unformatted > 0) {
