@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MarkupCarve\SymfonyCarve;
 
+use MarkupCarve\Carve\Carve;
+
 /**
  * Line and column of byte offsets in one source (C2-T-019): the column counts code points and an initial BOM has no
  * width. `Carve::positionOf()` scans from the start on every call; this reads the source once.
@@ -57,9 +59,19 @@ final class SourcePositions
         if ($from === 0 && $offset >= 3 && str_starts_with($this->source, "\xEF\xBB\xBF")) {
             $from = 3;
         }
-        $column += mb_strlen(mb_scrub(substr($this->source, $from, $offset - $from), 'UTF-8'), 'UTF-8');
+        $column += self::length(substr($this->source, $from, $offset - $from));
         $this->last = [$offset, $column];
 
         return [$low + 1, $column];
+    }
+
+    private static function length(string $text): int
+    {
+        if (mb_check_encoding($text, 'UTF-8')) {
+            return mb_strlen($text, 'UTF-8');
+        }
+
+        // The engine decides how many characters ill-formed bytes are; the prefix keeps it from skipping a BOM here.
+        return Carve::positionOf('x' . $text, strlen($text) + 1)->column - 2;
     }
 }

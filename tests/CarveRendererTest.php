@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Tests;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -309,5 +312,34 @@ final class CarveRendererTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Unknown Carve diagram: nope');
         new CarveRenderer(diagrams: ['nope']);
+    }
+
+    public function testDiagramsKeepAuthoredAttributes(): void
+    {
+        $renderer = new CarveRenderer(diagrams: ['mermaid']);
+
+        $html = $renderer->render("{#flow .wide aria-label=\"Flow diagram\"}\n```mermaid \"Title\"\nA-->B\n```\n");
+        self::assertStringContainsString('<pre id="flow" class="mermaid wide" aria-label="Flow diagram" role="img" title="Title">', $html);
+        self::assertStringNotContainsString('onclick', $renderer->render("{onclick=x}\n```mermaid\nA-->B\n```\n"));
+    }
+
+    public function testTextTargetsUseExtensionExporters(): void
+    {
+        // The bundle rebuilds a definition with a document transform; its exporters have to survive that.
+        $mermaid = Name::Mermaid->create()->definitions()[0];
+        $mermaid = new ExtensionDefinition(
+            $mermaid->name,
+            '1',
+            matcher: $mermaid->matcher,
+            transform: $mermaid->transform,
+            documentTransform: static fn (Document $view): Document => $view,
+            exporters: array_fill_keys(['plain', 'markdown', 'ansi'], static fn (): string => 'Diagram'),
+        );
+        $renderer = new CarveRenderer(extensions: [$mermaid]);
+        $source = "```mermaid\nA-->B\n```\n";
+
+        self::assertSame("Diagram\n", $renderer->renderText($source));
+        self::assertSame("Diagram\n", $renderer->renderMarkdown($source));
+        self::assertSame("Diagram\n", $renderer->renderAnsi($source));
     }
 }

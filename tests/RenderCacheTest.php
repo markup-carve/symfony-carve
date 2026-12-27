@@ -6,6 +6,8 @@ namespace MarkupCarve\SymfonyCarve\Tests;
 
 use InvalidArgumentException;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\ExtensionProvider;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -112,5 +114,40 @@ final class RenderCacheTest extends TestCase
             unlink($root . '/main.crv');
             rmdir($root);
         }
+    }
+
+    public function testExtensionsDoNotShareAnEntryBesideAClosure(): void
+    {
+        $pool = new ArrayAdapter();
+        $renderer = static fn (Name|ExtensionDefinition $extension): CarveRenderer => new CarveRenderer(
+            extensions: [$extension],
+            renderers: ['carve.toc' => static fn (): string => '<nav>contents</nav>'],
+            cache: $pool,
+            cacheVersion: 'v1',
+        );
+
+        self::assertStringContainsString('section-number', $renderer(Name::HeadingNumbers)->render("= Hi\n"));
+        self::assertStringContainsString('permalink', $renderer(Name::HeadingPermalinks)->render("= Hi\n"));
+
+        $renderer(new ExtensionDefinition('test.one', '1', renderer: static fn (): string => ''))->render("= Hi\n");
+        $renderer(new ExtensionDefinition('test.two', '1', renderer: static fn (): string => ''))->render("= Hi\n");
+        self::assertCount(4, $pool->getValues());
+    }
+
+    public function testAProviderIsReadOnce(): void
+    {
+        $provider = new class implements ExtensionProvider {
+            public int $calls = 0;
+
+            public function definitions(): array
+            {
+                $this->calls++;
+
+                return [new ExtensionDefinition('test.once', '1', renderer: static fn (): string => '')];
+            }
+        };
+        new CarveRenderer(extensions: [$provider], cache: new ArrayAdapter(), cacheVersion: '1');
+
+        self::assertSame(1, $provider->calls);
     }
 }

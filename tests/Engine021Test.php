@@ -92,4 +92,25 @@ final class Engine021Test extends TestCase
         self::assertStringContainsString('role="tabpanel"', $renderer->render($source));
         self::assertStringNotContainsString('type="radio"', $renderer->render($source));
     }
+
+    #[Test]
+    public function testProfilesWithoutHeadingsHaveNoToc(): void
+    {
+        foreach (['comment', 'minimal'] as $profile) {
+            self::assertSame([], (new CarveRenderer(profile: $profile))->renderResult("= Hi\n")->toc());
+        }
+        self::assertCount(1, (new CarveRenderer(profile: 'article'))->renderResult("= Hi\n")->toc());
+    }
+
+    #[Test]
+    public function testTocTextMatchesTheVisibleHeading(): void
+    {
+        $texts = static fn (CarveRenderer $renderer, string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');
+        $renderer = new CarveRenderer();
+
+        self::assertSame(['Intro'], $texts($renderer, "= Intro^[Footnote text]\n"));
+        self::assertSame(['A -- B'], $texts(new CarveRenderer(smartTypography: false), "= A -- B\n"));
+        // The permalink transform freezes references into links under the key it marks its own anchor with.
+        self::assertSame(['One', 'See One'], $texts(new CarveRenderer(extensions: ['heading_permalinks']), "= One\n\n== See </#One>\n"));
+    }
 }

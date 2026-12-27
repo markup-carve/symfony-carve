@@ -13,6 +13,8 @@ final class SourcePositionsTest extends TestCase
 {
     public function testEveryOffsetMatchesTheEngine(): void
     {
+        $substitute = mb_substitute_character();
+        mb_substitute_character('none');
         $source = "\xEF\xBB\xBFFirst\r\n\r\né🌍 **x**\r\n\xEF\xBB\xBFy\xFFz\n";
         $offsets = range(0, strlen($source));
         // In reading order, then backwards: the lookup keeps its last position.
@@ -25,5 +27,6 @@ final class SourcePositionsTest extends TestCase
             }
             self::assertSame([$expected->line, $expected->column], $positions->at($offset), 'offset ' . $offset);
         }
+        mb_substitute_character($substitute);
     }
 }
