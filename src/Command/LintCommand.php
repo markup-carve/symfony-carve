@@ -9,6 +9,7 @@ use MarkupCarve\SymfonyCarve\CarveTools;
 use MarkupCarve\SymfonyCarve\LintRules;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -76,8 +77,10 @@ final class LintCommand extends Command
             $path = $includeRoot === null ? $file : ((string)realpath($file) ?: $file);
             foreach ($this->tools->lint($source, $includeRoot, $includeRoot === null ? null : $path, $rules) as $warning) {
                 $location = sprintf('%s:%d:%d', $warning->file ?? $path, $warning->line, $warning->column);
-                // A file that is both linted and included by another one would report twice.
-                $rows[$location . "\0" . $warning->rule . "\0" . $warning->message] = [$location, $warning->rule, $warning->message];
+                // A file that is both linted and included by another one would report twice; includes are root-relative.
+                $file = $warning->file === null ? $path : rtrim((string)$includeRoot, '/') . '/' . $warning->file;
+                $key = implode("\0", [$file, $warning->line, $warning->column, $warning->rule, $warning->message]);
+                $rows[$key] ??= array_map(OutputFormatter::escape(...), [$location, $warning->rule, $warning->message]);
             }
         }
 

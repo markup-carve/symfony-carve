@@ -79,4 +79,22 @@ final class LintCommandTest extends CommandTestCase
         self::assertSame(Command::FAILURE, $tester->execute(['paths' => [$this->dir . '/missing.crv']]));
         self::assertSame(Command::FAILURE, $tester->execute(['paths' => [$this->dir], '--include-root' => $this->dir . '/nope']));
     }
+
+    public function testAFileLintedAndIncludedReportsOnce(): void
+    {
+        $part = $this->file('part.crv', "**bold**\n");
+        $main = $this->file('main.crv', "= Main\n\n{{ part.crv }}\n");
+        $tester = new CommandTester(new LintCommand(new CarveTools()));
+
+        $tester->execute(['paths' => [$main, $part], '--include-root' => $this->dir]);
+        self::assertStringContainsString('1 Carve problem(s) found', $tester->getDisplay());
+    }
+
+    public function testMessagesKeepConsoleMarkup(): void
+    {
+        $tester = new CommandTester(new LintCommand(new CarveTools()));
+
+        $tester->execute(['paths' => [$this->file('main.crv', "{{ <info>x.crv }}\n")], '--include-root' => $this->dir]);
+        self::assertStringContainsString('"<info>x.crv"', $tester->getDisplay());
+    }
 }

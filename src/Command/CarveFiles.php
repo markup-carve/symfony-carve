@@ -8,6 +8,7 @@ use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
@@ -56,7 +57,7 @@ final class CarveFiles
     public static function emit(string $output, ?string $target, SymfonyStyle $io): bool
     {
         if ($target === null || $target === '') {
-            $io->write($output);
+            $io->write($output, false, OutputInterface::OUTPUT_RAW);
 
             return true;
         }

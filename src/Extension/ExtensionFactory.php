@@ -9,9 +9,11 @@ use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
 use MarkupCarve\Carve\Ast\Node\BlockExtension;
 use MarkupCarve\Carve\Ast\Node\CodeBlock;
+use MarkupCarve\Carve\Ast\Value\Attributes;
 use MarkupCarve\Carve\Ast\Value\BlockExtensionPayloadItem;
 use MarkupCarve\Carve\Ast\Value\BlockExtensionSource;
 use MarkupCarve\Carve\Ast\Value\JsonValue;
+use MarkupCarve\Carve\Extension\AttributeMode;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
@@ -99,13 +101,36 @@ final class ExtensionFactory
             },
             renderer: static function (TypedNode $node, RenderHost $host) use ($language): Element {
                 $code = $node instanceof BlockExtension ? $node->fallback[0] ?? null : null;
+                $attributes = $node instanceof BlockExtension ? self::attributes($node, $host, $language) : [];
 
-                return new Element('pre', [
-                    new Attribute('class', $language),
-                    new Attribute('role', 'img'),
-                    new Attribute('aria-label', $language),
-                ], [new Text($code instanceof CodeBlock ? $code->value : '')]);
+                return new Element('pre', $attributes, [new Text($code instanceof CodeBlock ? $code->value : '')]);
             },
         );
+    }
+
+    /**
+     * The authored attributes, filtered by the host, with the language class in front; an authored accessible name or
+     * role replaces the default one.
+     *
+     * @return array<\MarkupCarve\Carve\Extension\Output\Attribute>
+     */
+    private static function attributes(BlockExtension $node, RenderHost $host, string $language): array
+    {
+        $pairs = $node->attrs->keyValues ?? [];
+        $names = array_map(static fn (array $pair): string => strtolower($pair[0]), $pairs);
+        if (!in_array('role', $names, true)) {
+            $pairs[] = ['role', 'img'];
+        }
+        if (!in_array('aria-label', $names, true) && !in_array('aria-labelledby', $names, true)) {
+            $pairs[] = ['aria-label', $language];
+        }
+        $attrs = new Attributes($node->attrs?->id, [$language, ...$node->attrs->classes ?? []], $pairs);
+        $attributes = $host->attributes($node->withAttrs($attrs), AttributeMode::Block);
+        $title = $node->source?->title;
+        if ($title !== null && !in_array('title', $names, true)) {
+            $attributes[] = new Attribute('title', $title);
+        }
+
+        return $attributes;
     }
 }

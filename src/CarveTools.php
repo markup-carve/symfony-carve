@@ -58,11 +58,16 @@ final class CarveTools
         }
         try {
             $resolver = FileResolver::forRoot($includeRoot);
+            $root = rtrim((string)realpath($includeRoot), '/');
         } catch (Throwable $exception) {
             throw new InvalidArgumentException('Carve include root: ' . $exception->getMessage(), 0, $exception);
         }
 
-        return $this->findings(Carve::lint($source, $lintRules->options(new Includes($resolver, $sourcePath))), $source, $includeRoot);
+        // The resolver names files relative to the root, so a cycle back to an absolute entry path would go unseen.
+        $path = $sourcePath !== null && str_starts_with($sourcePath, '/') ? (realpath($sourcePath) ?: $sourcePath) : $sourcePath;
+        $entry = $path !== null && str_starts_with($path, $root . '/') ? substr($path, strlen($root) + 1) : $path;
+
+        return $this->findings(Carve::lint($source, $lintRules->options(new Includes($resolver, $entry))), $source, $root);
     }
 
     /**
@@ -75,19 +80,12 @@ final class CarveTools
     private function findings(array $diagnostics, string $source, ?string $root = null): array
     {
         $result = [];
+        $positions = [];
         foreach ($diagnostics as $diagnostic) {
             $file = $diagnostic->file;
-            $content = $file === null ? $source : @file_get_contents((string)$root . '/' . $file);
-            $offset = $diagnostic->range === null ? 0 : $diagnostic->range->startOffset;
-            $before = is_string($content) ? substr($content, 0, max(0, $offset)) : '';
-            $last = strrpos($before, "\n");
-            $result[] = new LintFinding(
-                $diagnostic->code->value,
-                $diagnostic->message,
-                $file,
-                substr_count($before, "\n") + 1,
-                strlen($last === false ? $before : substr($before, $last + 1)) + 1,
-            );
+            $positions[$file ?? ''] ??= new SourcePositions($file === null ? $source : (string)@file_get_contents((string)$root . '/' . $file));
+            [$line, $column] = $positions[$file ?? '']->at($diagnostic->range->startOffset ?? 0);
+            $result[] = new LintFinding($diagnostic->code->value, $diagnostic->message, $file, $line, $column);
         }
 
         return $result;
