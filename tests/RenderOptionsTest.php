@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Tests;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\CarveInputError;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use MarkupCarve\SymfonyCarve\CarveTools;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
@@ -103,6 +105,39 @@ final class RenderOptionsTest extends TestCase
 
         self::assertStringNotContainsString('<h1', $html);
         self::assertStringContainsString('Title', $html);
+    }
+
+    #[DataProvider('writerMethods')]
+    public function testEveryOutputFollowsTheProfile(string $method, string $expected): void
+    {
+        $source = "= Title\n\n![i](https://e.org/a.png) text\n";
+        $renderer = new CarveRenderer(profile: 'comment');
+
+        self::assertSame($expected, $renderer->{$method}($source));
+        self::assertStringNotContainsString('[img:', (new CarveRenderer())->renderMarkdown($source));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function writerMethods(): iterable
+    {
+        yield 'text' => ['renderText', "# Title\n\n[img: i] text\n"];
+        yield 'markdown' => ['renderMarkdown', "\\# Title\n\n[img: i\\] text\n"];
+        yield 'ansi' => ['renderAnsi', "# Title\n\n[img: i] text\n"];
+    }
+
+    public function testEveryOutputKeepsTheLengthLimitOfTheProfile(): void
+    {
+        $renderer = new CarveRenderer(profile: 'comment');
+        foreach (['render', 'renderText', 'renderMarkdown', 'renderAnsi'] as $method) {
+            try {
+                $renderer->{$method}(str_repeat('a', 100001));
+                self::fail($method . '() took a source over the limit.');
+            } catch (CarveInputError $error) {
+                self::assertSame('the source exceeds the comment profile limit of 100000 bytes', $error->getMessage());
+            }
+        }
     }
 
     public function testAnUnknownProfileIsRefused(): void

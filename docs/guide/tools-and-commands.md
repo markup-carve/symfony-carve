@@ -4,4 +4,4 @@
 
 Commands remain `carve:render`, `carve:fmt`, `carve:lint`, `carve:convert`. `carve:convert` accepts `html`, `markdown`, `gfm` and `djot`. `markdown` and `gfm` both read GitHub Flavored Markdown, as the 0.1 command did, so tables, task lists and strikethrough convert; `CarveTools::fromMarkdown()` does the same. All import formats need the PHP DOM extension (`ext-dom`).
 
-The engine supplies Markdown, text, and ANSI writers for the renderer, Twig filters, and commands.
+The engine supplies Markdown, text, and ANSI writers for the renderer, Twig filters, and commands. They apply the configured `profile` as the HTML output does, so content the profile does not allow is written as text, and a source over its length limit raises `CarveInputError`.

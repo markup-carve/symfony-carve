@@ -526,6 +526,7 @@ final class CarveRenderer
             ? $this->options($includes)
             : new Options(
                 extensions: $this->engineDefinitions,
+                profile: RenderProfile::from($this->profile ?? 'full'),
                 smartTypography: $this->smartTypography,
                 urlPolicy: $this->typedUrlPolicy(),
                 headingShift: $target === 'markdown' ? $this->engineHeadingShift : OptionDefault::Unset,

@@ -254,22 +254,19 @@ final class CarveRendererTest extends TestCase
     }
 
     /**
-     * C2-T-005 gives export targets their own options. A render profile applies
-     * to HTML and does not change the source tree passed to an exporter.
+     * The minimal profile denies images, so both non-HTML targets write the image as text without its URL.
      */
-    public function testExportTargetsUseTheirOwnOptions(): void
+    public function testProfileAppliesToTextAndMarkdownOutput(): void
     {
-        // C2-H-137: pending Carve API, see carve-php#5235.
         $renderer = new CarveRenderer(profile: 'minimal');
         $source = '![alt](https://example.com/image.png)';
 
         $text = $renderer->renderText($source);
         $markdown = $renderer->renderMarkdown($source);
 
-        $this->assertSame("alt\n", $text);
-        $this->assertStringNotContainsString('example.com', $text);
-
-        $this->assertSame($source . "\n", $markdown);
+        $this->assertSame("[img: alt]\n", $text);
+        $this->assertStringContainsString('img: alt', $markdown);
+        $this->assertStringNotContainsString('example.com', $markdown);
     }
 
     public function testDiagramsDefaultLeavesFencedBlockUnchanged(): void
