@@ -92,4 +92,13 @@ final class IncludeReportTest extends CommandTestCase
         self::assertSame('b/later.crv', $renderer->renderFileWithReport($main)['dependencies'][0]['path']);
         unlink($this->dir . '/current');
     }
+
+    public function testAnIncludeWithASchemeIsReportedAsWritten(): void
+    {
+        $urls = ['https://example.com/x.crv', 'https://example.com/a/../x.crv', 'x://example.com/x.crv'];
+        $main = $this->file('nested/main.crv', '{{ ' . implode(" }}\n\n{{ ", $urls) . " }}\n");
+        $report = (new CarveRenderer(includeRoot: $this->dir))->renderFileWithReport($main);
+
+        self::assertSame($urls, array_column($report['dependencies'], 'path'));
+    }
 }

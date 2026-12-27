@@ -404,6 +404,12 @@ final class CarveRenderer
             $dependencies = [];
             $targets = [];
             foreach ($deps as $dependency) {
+                if (!$dependency->read && preg_match('~^[A-Za-z][A-Za-z0-9+.-]*:~', $dependency->path) === 1) {
+                    // The resolver refuses a path with a scheme without looking for a file, so there is none to watch.
+                    $dependencies[] = ['path' => $dependency->path, 'resolved' => false];
+
+                    continue;
+                }
                 $target = $this->dependencyTarget($dependency);
                 $targets[] = $target;
                 $path = $this->containedIdentity($this->canonicalInRoot($target) ?? $target);
