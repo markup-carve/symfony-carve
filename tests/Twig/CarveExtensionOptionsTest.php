@@ -28,6 +28,19 @@ final class CarveExtensionOptionsTest extends TestCase
         self::assertStringNotContainsString('<section', $function);
     }
 
+    public function testFilterFunctionAndDocumentTakeAnIdPrefix(): void
+    {
+        $out = $this->render(
+            "{{ source|carve({id_prefix: 'a-'}) }}|{{ carve(source, {id_prefix: 'b-'}) }}|{{ carve_document(source, {id_prefix: 'c-'}).toc[0].id }}",
+            ['source' => '= One'],
+        );
+        [$filter, $function, $id] = explode('|', $out);
+
+        self::assertStringContainsString('id="a-One"', $filter);
+        self::assertStringContainsString('id="b-One"', $function);
+        self::assertSame('c-One', $id);
+    }
+
     public function testAnUnknownOptionFailsTheTemplate(): void
     {
         $this->expectException(RuntimeError::class);

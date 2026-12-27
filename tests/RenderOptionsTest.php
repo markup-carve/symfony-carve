@@ -83,6 +83,59 @@ final class RenderOptionsTest extends TestCase
         self::assertStringContainsString('<template', (new CarveRenderer(cache: $cache, roundtrip: true))->render($source));
     }
 
+    public function testIdPrefixKeepsTwoTextsOnOnePageApart(): void
+    {
+        $source = "= Title\n\nText[^a] </#Title>.\n\n[^a]: Note\n";
+        $renderer = new CarveRenderer();
+        $page = $renderer->withOptions(['id_prefix' => 'a-'])->render($source)
+            . $renderer->withOptions(['id_prefix' => 'b-'])->render($source);
+
+        preg_match_all('/ id="([^"]*)"/', $page, $ids);
+        preg_match_all('/ href="#([^"]*)"/', $page, $targets);
+        self::assertSame(['a-Title', 'a-fnref1', 'a-fn1', 'b-Title', 'b-fnref1', 'b-fn1'], $ids[1]);
+        self::assertSame(['a-fn1', 'a-Title', 'a-fnref1', 'b-fn1', 'b-Title', 'b-fnref1'], $targets[1]);
+        self::assertStringContainsString('id="fn1"', $renderer->render($source));
+    }
+
+    public function testIdPrefixAppliesToTheHeadingData(): void
+    {
+        $source = "= One\n\n{#own}\n== Two\n";
+        $renderer = new CarveRenderer(idPrefix: 'a-');
+
+        self::assertSame(['a-One', 'a-own'], array_column($renderer->renderResult($source)->toc(), 'id'));
+        self::assertSame(['', 'a-own'], array_column($renderer->withOptions(['heading_ids' => 'off'])->renderResult($source)->toc(), 'id'));
+    }
+
+    public function testIdPrefixIsPartOfTheCacheKey(): void
+    {
+        $renderer = new CarveRenderer(cache: new ArrayAdapter());
+
+        foreach (['', 'a-', 'b-'] as $prefix) {
+            $prefixed = $renderer->withOptions(['id_prefix' => $prefix]);
+            self::assertStringContainsString('id="' . $prefix . 'One"', $prefixed->render('= One'));
+            self::assertSame($prefix . 'One', $prefixed->renderResult('= One')->toc()[0]['id']);
+        }
+    }
+
+    public function testIdPrefixLeavesTheOtherOutputsUnchanged(): void
+    {
+        $source = "= One\n\nx[^a]\n\n[^a]: Note\n";
+        $plain = new CarveRenderer();
+        $prefixed = new CarveRenderer(idPrefix: 'a-');
+
+        foreach (['renderText', 'renderMarkdown', 'renderAnsi'] as $method) {
+            self::assertSame($plain->{$method}($source), $prefixed->{$method}($source));
+        }
+    }
+
+    public function testAnInvalidIdPrefixIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('option idPrefix: contains a character outside ASCII letters');
+
+        (new CarveRenderer())->withOptions(['id_prefix' => 'a b']);
+    }
+
     public function testSymbolsReplaceShortcodes(): void
     {
         $html = (new CarveRenderer(symbols: ['star' => '<b>*</b>']))->render('a :star: b');

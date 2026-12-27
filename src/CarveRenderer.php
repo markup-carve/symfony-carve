@@ -93,6 +93,7 @@ final class CarveRenderer
         'soft_break_mode' => 'softBreak',
         'renderers' => 'renderers',
         'roundtrip' => 'roundtrip',
+        'id_prefix' => 'idPrefix',
     ];
 
     /**
@@ -156,6 +157,7 @@ final class CarveRenderer
      * @param string $softBreak
      * @param array<string, mixed> $renderers
      * @param bool $roundtrip Emit the carriers HTML import reads back, such as frontmatter in a `<template>`.
+     * @param string $idPrefix Text before every id in the HTML and every link to one, so several texts can share a page.
      */
     public function __construct(
         private readonly bool $rawHtml = false,
@@ -180,6 +182,7 @@ final class CarveRenderer
         private readonly string $softBreak = 'newline',
         private readonly array $renderers = [],
         private readonly bool $roundtrip = false,
+        private readonly string $idPrefix = '',
     ) {
         $this->arguments = get_defined_vars();
         if (preg_match('/[{}()\/\\\\@:]/', $cachePrefix) === 1) {
@@ -262,7 +265,7 @@ final class CarveRenderer
             InstalledVersions::isInstalled('markup-carve/symfony-carve') ? InstalledVersions::getReference('markup-carve/symfony-carve') : null,
             $rawHtml, $urlPolicy, $profile, $includeRoot, $mode, $sections,
             $headingIds, $symbols, $sourceLines, $smartTypography, $softBreak, $labels, $diagrams, $extensionState, $cacheVersion,
-            $roundtrip,
+            $roundtrip, $idPrefix,
         ]));
     }
 
@@ -621,6 +624,7 @@ final class CarveRenderer
             urlPolicy: $this->typedUrlPolicy(),
             includes: $includes,
             roundtrip: $this->roundtrip,
+            idPrefix: $this->idPrefix,
         );
     }
 
@@ -715,11 +719,12 @@ final class CarveRenderer
             $frontmatter = ['format' => $node->format, 'content' => $node->value];
         } elseif ($node instanceof Heading) {
             $text = trim($this->plainText($node));
+            $id = ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId ?? '';
             $toc[] = [
                 'level' => $node->level,
                 'text' => $text,
                 'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                'id' => ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId ?? '',
+                'id' => $id === '' ? '' : $this->idPrefix . $id,
             ];
         }
         if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {
