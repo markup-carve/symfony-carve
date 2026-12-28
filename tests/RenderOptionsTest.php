@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Tests;
 
 use InvalidArgumentException;
+use MarkupCarve\Carve\CarveInputError;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\SymfonyCarve\CarveRenderer;
 use MarkupCarve\SymfonyCarve\CarveTools;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
@@ -81,6 +83,61 @@ final class RenderOptionsTest extends TestCase
         self::assertStringContainsString('<template', (new CarveRenderer(cache: $cache, roundtrip: true))->render($source));
     }
 
+    public function testIdPrefixKeepsTwoTextsOnOnePageApart(): void
+    {
+        $source = "= Title\n\nText[^a] </#Title>.\n\n[^a]: Note\n";
+        $renderer = new CarveRenderer();
+        $page = $renderer->withOptions(['id_prefix' => 'a-'])->render($source)
+            . $renderer->withOptions(['id_prefix' => 'b-'])->render($source);
+
+        preg_match_all('/ id="([^"]*)"/', $page, $ids);
+        preg_match_all('/ href="#([^"]*)"/', $page, $targets);
+        self::assertSame(['a-Title', 'a-fnref1', 'a-fn1', 'b-Title', 'b-fnref1', 'b-fn1'], $ids[1]);
+        self::assertSame(['a-fn1', 'a-Title', 'a-fnref1', 'b-fn1', 'b-Title', 'b-fnref1'], $targets[1]);
+        self::assertStringContainsString('id="fn1"', $renderer->render($source));
+    }
+
+    public function testIdPrefixAppliesToTheHeadingData(): void
+    {
+        $source = "= One\n\n{#own}\n== Two\n";
+        $renderer = new CarveRenderer(idPrefix: 'a-');
+
+        self::assertSame(['a-One', 'a-own'], array_column($renderer->renderResult($source)->toc(), 'id'));
+        self::assertSame(['a-'], array_column($renderer->renderResult("{id=\"\"}\n= Empty\n")->toc(), 'id'));
+        self::assertStringContainsString('id="a-"', $renderer->render("{id=\"\"}\n= Empty\n"));
+        self::assertSame(['', 'a-own'], array_column($renderer->withOptions(['heading_ids' => 'off'])->renderResult($source)->toc(), 'id'));
+    }
+
+    public function testIdPrefixIsPartOfTheCacheKey(): void
+    {
+        $renderer = new CarveRenderer(cache: new ArrayAdapter());
+
+        foreach (['', 'a-', 'b-'] as $prefix) {
+            $prefixed = $renderer->withOptions(['id_prefix' => $prefix]);
+            self::assertStringContainsString('id="' . $prefix . 'One"', $prefixed->render('= One'));
+            self::assertSame($prefix . 'One', $prefixed->renderResult('= One')->toc()[0]['id']);
+        }
+    }
+
+    public function testIdPrefixLeavesTheOtherOutputsUnchanged(): void
+    {
+        $source = "= One\n\nx[^a]\n\n[^a]: Note\n";
+        $plain = new CarveRenderer();
+        $prefixed = new CarveRenderer(idPrefix: 'a-');
+
+        foreach (['renderText', 'renderMarkdown', 'renderAnsi'] as $method) {
+            self::assertSame($plain->{$method}($source), $prefixed->{$method}($source));
+        }
+    }
+
+    public function testAnInvalidIdPrefixIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('option idPrefix: contains a character outside ASCII letters');
+
+        (new CarveRenderer())->withOptions(['id_prefix' => 'a b']);
+    }
+
     public function testSymbolsReplaceShortcodes(): void
     {
         $html = (new CarveRenderer(symbols: ['star' => '<b>*</b>']))->render('a :star: b');
@@ -103,6 +160,39 @@ final class RenderOptionsTest extends TestCase
 
         self::assertStringNotContainsString('<h1', $html);
         self::assertStringContainsString('Title', $html);
+    }
+
+    #[DataProvider('writerMethods')]
+    public function testEveryOutputFollowsTheProfile(string $method, string $expected): void
+    {
+        $source = "= Title\n\n![i](https://e.org/a.png) text\n";
+        $renderer = new CarveRenderer(profile: 'comment');
+
+        self::assertSame($expected, $renderer->{$method}($source));
+        self::assertStringNotContainsString('[img:', (new CarveRenderer())->renderMarkdown($source));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function writerMethods(): iterable
+    {
+        yield 'text' => ['renderText', "# Title\n\n[img: i] text\n"];
+        yield 'markdown' => ['renderMarkdown', "\\# Title\n\n[img: i\\] text\n"];
+        yield 'ansi' => ['renderAnsi', "# Title\n\n[img: i] text\n"];
+    }
+
+    public function testEveryOutputKeepsTheLengthLimitOfTheProfile(): void
+    {
+        $renderer = new CarveRenderer(profile: 'comment');
+        foreach (['render', 'renderText', 'renderMarkdown', 'renderAnsi'] as $method) {
+            try {
+                $renderer->{$method}(str_repeat('a', 100001));
+                self::fail($method . '() took a source over the limit.');
+            } catch (CarveInputError $error) {
+                self::assertSame('the source exceeds the comment profile limit of 100000 bytes', $error->getMessage());
+            }
+        }
     }
 
     public function testAnUnknownProfileIsRefused(): void
