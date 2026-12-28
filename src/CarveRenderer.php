@@ -719,12 +719,12 @@ final class CarveRenderer
             $frontmatter = ['format' => $node->format, 'content' => $node->value];
         } elseif ($node instanceof Heading) {
             $text = trim($this->plainText($node));
-            $id = ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId ?? '';
+            $id = ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId;
             $toc[] = [
                 'level' => $node->level,
                 'text' => $text,
                 'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                'id' => $id === '' ? '' : $this->idPrefix . $id,
+                'id' => $id === null ? '' : $this->idPrefix . $id,
             ];
         }
         if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {

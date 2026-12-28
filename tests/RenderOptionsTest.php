@@ -103,6 +103,8 @@ final class RenderOptionsTest extends TestCase
         $renderer = new CarveRenderer(idPrefix: 'a-');
 
         self::assertSame(['a-One', 'a-own'], array_column($renderer->renderResult($source)->toc(), 'id'));
+        self::assertSame(['a-'], array_column($renderer->renderResult("{id=\"\"}\n= Empty\n")->toc(), 'id'));
+        self::assertStringContainsString('id="a-"', $renderer->render("{id=\"\"}\n= Empty\n"));
         self::assertSame(['', 'a-own'], array_column($renderer->withOptions(['heading_ids' => 'off'])->renderResult($source)->toc(), 'id'));
     }
 
