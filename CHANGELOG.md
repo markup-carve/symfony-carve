@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-30
+
+### Breaking
+
+- Names in `symbols`, `labels` and `renderers` are used as written; hyphens are no longer turned into underscores. With `thumbs-up` in the configuration, write `:thumbs-up:` in the text instead of `:thumbs_up:` (#69).
+
+### Fixes
+
+- `carve:fmt`, `carve:render` and `carve:convert` print the document unchanged. Symfony's console formatter removed backslashes and tags such as `<info>`. `carve:lint` keeps such text in its messages (#69).
+- `carve:lint --include-root` reports a file once when it is both listed and included, and columns count characters instead of bytes (#69).
+- `ValidCarve` with a preset rejects disallowed markup that follows 100 other losses (#69).
+- The profile, with its length limit, also applies to text, Markdown and ANSI output (#71).
+- Text, Markdown and ANSI output use the exporters of registered extensions (#69).
+- Cache keys tell extensions apart when the configuration holds a closure, and include the bundle version. Cached HTML is rendered again once after an update (#69).
+- Cached rendering works with numeric include names and notices when a missing `../` include is created (#69).
+- A file that includes itself is no longer rendered twice (#69).
+- Include reports count the warnings after the first 100 in `suppressedWarnings` (#69).
+- Diagram shortcuts keep the id, classes, accessible name and title written on the fence (#69).
+- `RenderedCarve::toc()` and `carve_document()` show the text of cross-references in headings (#72).
+- The same heading data leaves out inline footnotes (#69) and headings in footnotes that the page does not show (#72), follows `smart_typography`, and is empty for the `comment` and `minimal` profiles (#69).
+
+### Improvements
+
+- Add an `id_prefix` render option that keeps ids apart when one page shows several texts (#71).
+- Suggest `ext-dom` in `composer.json` and document that every import format needs it (#69).
+- Require php-collective/djot 0.1.37, the oldest version that carve-php 0.2.3 accepts, and list `soft_break_mode` and all lint rules that are off by default in the docs (#72).
+
 ## [0.2.2] - 2026-12-19
 
 ### Improvements
