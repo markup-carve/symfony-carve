@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MarkupCarve\SymfonyCarve\Tests;
+
+use MarkupCarve\SymfonyCarve\CarveRenderer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class DocumentMetadataTest extends TestCase
+{
+    /**
+     * @param string $source
+     * @param array<string> $texts
+     */
+    #[DataProvider('headingTexts')]
+    public function testTocListsTheHeadingsOfThePage(string $source, array $texts): void
+    {
+        $result = (new CarveRenderer(extensions: ['details']))->renderResult($source);
+
+        self::assertSame($texts, array_column($result->toc(), 'text'));
+        preg_match_all('~<h[1-6][^>]*>(.*?)</h[1-6]>~s', $result->html, $matches);
+        $page = array_map(static fn (string $html): string => trim(html_entity_decode(strip_tags((string)preg_replace('~<sup>\d+</sup>~', '', $html)))), $matches[1]);
+        self::assertEqualsCanonicalizing($page, $texts);
+        foreach ($result->toc() as $entry) {
+            self::assertStringContainsString('id="' . $entry['id'] . '"', $result->html);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string>}>
+     */
+    public static function headingTexts(): iterable
+    {
+        yield 'reference to a heading' => ["= One\n\n= See </#One>\n", ['One', 'See One']];
+        yield 'reference to a later heading' => ["= See </#One>\n\n= One\n", ['See One', 'One']];
+        yield 'reference to a heading in an extension' => ["= See </#In>\n\n::: details \"More\"\n= In\n:::\n", ['See In', 'In']];
+        yield 'a referenced heading gives no reference of its own' => ["= See </#Two>\n\n= Two </#Three>\n\n= Three\n", ['See Two', 'Two Three', 'Three']];
+        yield 'reference of a heading to itself' => ["= A </#A>\n", ['A A']];
+        yield 'reference without a target' => ["= See </#nope>\n", ['See </#nope>']];
+        yield 'reference to a numbered caption' => ["{#f}\n![a](b.png)\n^ A *Big* Fig #: cat\n\n= See </#f>\n", ['See A Big Fig 1']];
+        yield 'reference to a numbered table' => ["{#t}\n|= a |\n| b |\n^ Tab #\n\n= See </#t>\n", ['See Tab 1']];
+        yield 'reference to a panel' => ["{#g}\n::: figure\n![a](b.png)\n^ one\n\n{#p}\n![a](b.png)\n^ two\n:::\n^ Fig #: G\n\n= See </#p> of </#g>\n", ['See Fig 1b of Fig 1']];
+        yield 'footnote without a reference' => ["= A\n\n[^1]: = Note\n", ['A']];
+        yield 'reference to a missing footnote' => ["= A[^1]\n", ['A[^1]']];
+        yield 'footnote with a reference' => ["= A[^1]\n\n[^1]: = Note\n", ['A', 'Note']];
+        yield 'footnote reached through another one' => ["a[^1]\n\n[^1]: = F[^2]\n\n[^2]: = G\n\n[^3]: = H[^4]\n\n[^4]: = I\n", ['F', 'G']];
+        yield 'footnotes that only refer to each other' => ["a\n\n[^1]: = F[^2]\n\n[^2]: = G[^1]\n", []];
+        yield 'footnote reference in an extension' => ["::: details \"A[^1]\"\nx[^2]\n:::\n\n[^1]: = One\n\n[^2]: = Two\n", ['One', 'Two']];
+    }
+
+    public function testReferencesFollowTheOutputSettings(): void
+    {
+        $source = "= One -- two\n\n= See </#One-two>\n";
+
+        self::assertSame(['One – two', 'See One – two'], array_column((new CarveRenderer())->renderResult($source)->toc(), 'text'));
+        self::assertSame(['One -- two', 'See One -- two'], array_column((new CarveRenderer(smartTypography: false))->renderResult($source)->toc(), 'text'));
+        $prefixed = (new CarveRenderer(idPrefix: 'a-'))->renderResult($source)->toc();
+        self::assertSame([['a-One-two', 'One – two'], ['a-See', 'See One – two']], array_map(static fn (array $entry): array => [$entry['id'], $entry['text']], $prefixed));
+    }
+}

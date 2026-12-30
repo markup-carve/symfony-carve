@@ -7,31 +7,7 @@ namespace MarkupCarve\SymfonyCarve;
 use Closure;
 use Composer\InstalledVersions;
 use InvalidArgumentException;
-use MarkupCarve\Carve\Ast\Attributed;
-use MarkupCarve\Carve\Ast\Node as TypedNode;
-use MarkupCarve\Carve\Ast\Node\Abbreviation;
-use MarkupCarve\Carve\Ast\Node\Autolink;
-use MarkupCarve\Carve\Ast\Node\BlockExtension;
-use MarkupCarve\Carve\Ast\Node\CaptionNumber;
-use MarkupCarve\Carve\Ast\Node\Code;
 use MarkupCarve\Carve\Ast\Node\Document;
-use MarkupCarve\Carve\Ast\Node\Frontmatter;
-use MarkupCarve\Carve\Ast\Node\HardBreak as HardBreakNode;
-use MarkupCarve\Carve\Ast\Node\Heading;
-use MarkupCarve\Carve\Ast\Node\Image;
-use MarkupCarve\Carve\Ast\Node\InlineExtension;
-use MarkupCarve\Carve\Ast\Node\InlineFootnote;
-use MarkupCarve\Carve\Ast\Node\LiteralInline;
-use MarkupCarve\Carve\Ast\Node\Math;
-use MarkupCarve\Carve\Ast\Node\Mention;
-use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
-use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
-use MarkupCarve\Carve\Ast\Node\SoftBreak as SoftBreakNode;
-use MarkupCarve\Carve\Ast\Node\Symbol;
-use MarkupCarve\Carve\Ast\Node\Tag;
-use MarkupCarve\Carve\Ast\Node\Text;
-use MarkupCarve\Carve\Ast\NodeWalker;
-use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\CarveException;
 use MarkupCarve\Carve\CarveRenderError;
@@ -328,15 +304,11 @@ final class CarveRenderer
             $tree = $this->parse($carve);
             $view = null;
             $html = $this->renderEngineResult($tree, $this->options(), $view)->html;
-            $toc = [];
-            $frontmatter = null;
-            $this->collectMetadata($view ?? $tree, $toc, $frontmatter);
-            if (in_array($this->profile, ['comment', 'minimal'], true)) {
-                // C2-H-160: these profiles write every heading as plain text, so no entry would have a target.
-                $toc = [];
-            }
+            $metadata = new DocumentMetadata($view ?? $tree, $this->smartTypography, $this->symbols, $this->idPrefix);
+            // C2-H-160: these profiles write every heading as plain text, so no entry would have a target.
+            $toc = in_array($this->profile, ['comment', 'minimal'], true) ? [] : $metadata->toc();
 
-            return new RenderedCarve($carve, $html, $toc, $frontmatter);
+            return new RenderedCarve($carve, $html, $toc, $metadata->frontmatter());
         });
     }
 
@@ -694,99 +666,6 @@ final class CarveRenderer
         }
 
         return $schemes;
-    }
-
-    /**
-     * @param \MarkupCarve\Carve\Ast\Node\Document $tree
-     * @param list<array{level: int, text: string, html: string, id: string}> $toc
-     * @param array{format: string, content: string}|null $frontmatter
-     */
-    private function collectMetadata(Document $tree, array &$toc, ?array &$frontmatter): void
-    {
-        $walker = new NodeWalker($tree);
-        $this->collectNodeMetadata($tree, $walker, $toc, $frontmatter);
-    }
-
-    /**
-     * @param \MarkupCarve\Carve\Ast\Node $node
-     * @param \MarkupCarve\Carve\Ast\NodeWalker $walker
-     * @param list<array{level: int, text: string, html: string, id: string}> $toc
-     * @param array{format: string, content: string}|null $frontmatter
-     */
-    private function collectNodeMetadata(TypedNode $node, NodeWalker $walker, array &$toc, ?array &$frontmatter): void
-    {
-        if ($node instanceof Frontmatter) {
-            $frontmatter = ['format' => $node->format, 'content' => $node->value];
-        } elseif ($node instanceof Heading) {
-            $text = trim($this->plainText($node));
-            $id = ($node->attrs === null ? null : $node->attrs->id) ?? $node->generatedId;
-            $toc[] = [
-                'level' => $node->level,
-                'text' => $text,
-                'html' => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                'id' => $id === null ? '' : $this->idPrefix . $id,
-            ];
-        }
-        if ($node instanceof BlockExtension && $node->slots !== null && $node->slots->items !== []) {
-            foreach ($node->slots->items as $slot) {
-                foreach ($slot as $child) {
-                    $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
-                }
-            }
-
-            return;
-        }
-        $children = $node instanceof BlockExtension && $node->children !== [] ? $node->children : $walker->children($node);
-        foreach ($children as $child) {
-            if ($child instanceof TypedNode) {
-                $this->collectNodeMetadata($child, $walker, $toc, $frontmatter);
-            }
-        }
-    }
-
-    private function plainText(TypedNode $node): string
-    {
-        // C2-H-143: a note is not part of the heading text.
-        if ($node instanceof InlineFootnote) {
-            return '';
-        }
-        // The transform marks its anchor and the references it froze under one key; only the anchor has no text.
-        $permalink = $node instanceof Attributed ? $node->nodeData()->items['carve.headingPermalinks'] ?? null : null;
-        if ($permalink instanceof JsonValue && $permalink->json === '"chrome"') {
-            return '';
-        }
-        $children = $node instanceof InlineExtension
-            ? ($node->children !== [] ? $node->children : ($node->fallback ?? []))
-            : (new NodeWalker($node))->children($node);
-        if ($children === []) {
-            return $this->leafText($node);
-        }
-        $text = '';
-        foreach ($children as $item) {
-            if ($item instanceof TypedNode) {
-                $text .= $this->plainText($item);
-            }
-        }
-
-        return $text;
-    }
-
-    private function leafText(TypedNode $node): string
-    {
-        return match (true) {
-            $node instanceof Text, $node instanceof Code, $node instanceof LiteralInline, $node instanceof Math => $node->value,
-            $node instanceof Image => $node->alt ?? '',
-            $node instanceof SmartPunctuation => $this->smartTypography ? $node->glyph : $node->source,
-            $node instanceof Symbol => $this->symbols[$node->name] ?? ':' . $node->name . ':',
-            $node instanceof Mention => $node->label ?? '@' . $node->target,
-            $node instanceof Tag => '#' . $node->name,
-            $node instanceof NonBreakingSpace => "\u{00A0}",
-            $node instanceof SoftBreakNode, $node instanceof HardBreakNode => ' ',
-            $node instanceof Autolink => $node->text ?? $node->href,
-            $node instanceof Abbreviation => $node->key,
-            $node instanceof CaptionNumber => (string)($node->n ?? ''),
-            default => '',
-        };
     }
 
     /**
