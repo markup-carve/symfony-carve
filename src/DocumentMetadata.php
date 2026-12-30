@@ -27,6 +27,7 @@ use MarkupCarve\Carve\Ast\Node\Mention;
 use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
 use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
+use MarkupCarve\Carve\Ast\Node\SnippetDefinition;
 use MarkupCarve\Carve\Ast\Node\SoftBreak;
 use MarkupCarve\Carve\Ast\Node\Symbol;
 use MarkupCarve\Carve\Ast\Node\Tag;
@@ -64,9 +65,9 @@ final class DocumentMetadata
     private readonly NodeWalker $walker;
 
     /**
-     * The headings in tree order, and whether a footnote holds them.
+     * The headings in tree order, and the footnote that holds them.
      *
-     * @var list<array{\MarkupCarve\Carve\Ast\Node\Heading, bool}>
+     * @var list<array{\MarkupCarve\Carve\Ast\Node\Heading, \MarkupCarve\Carve\Ast\Node\Footnote|null}>
      */
     private array $found = [];
 
@@ -78,11 +79,18 @@ final class DocumentMetadata
     private array $headings = [];
 
     /**
-     * The keys of the footnotes in the tree.
+     * The first footnote of each key.
      *
-     * @var array<string, true>
+     * @var array<string, \MarkupCarve\Carve\Ast\Node\Footnote>
      */
     private array $notes = [];
+
+    /**
+     * The footnotes the body refers to, directly or through another one, by object id.
+     *
+     * @var array<int, true>|null
+     */
+    private ?array $reachedNotes = null;
 
     /**
      * @var array<string, string>
@@ -130,7 +138,7 @@ final class DocumentMetadata
      * @param string $idPrefix
      */
     public function __construct(
-        Document $view,
+        private readonly Document $view,
         private readonly string $source,
         private readonly string $html,
         private readonly bool $rawHtml,
@@ -140,9 +148,9 @@ final class DocumentMetadata
         private readonly string $idPrefix,
     ) {
         $this->walker = new NodeWalker($view);
-        $this->collect($view, false);
-        foreach ($this->found as [$heading, $inNote]) {
-            $this->addHeading($heading, $inNote);
+        $this->collect($view, null);
+        foreach ($this->found as [$heading, $note]) {
+            $this->addHeading($heading, $note);
         }
     }
 
@@ -167,10 +175,10 @@ final class DocumentMetadata
         return $heading->attrs->id ?? $heading->generatedId;
     }
 
-    private function collect(Node $node, bool $inNote): void
+    private function collect(Node $node, ?Footnote $note): void
     {
         if ($node instanceof Heading) {
-            $this->found[] = [$node, $inNote];
+            $this->found[] = [$node, $note];
             $id = self::idOf($node);
             if ($id !== null) {
                 $this->headings[$id] ??= $node;
@@ -181,22 +189,22 @@ final class DocumentMetadata
         if ($node instanceof Frontmatter) {
             $this->frontmatter = ['format' => $node->format, 'content' => $node->value];
         } elseif ($node instanceof Footnote) {
-            $this->notes[$node->namespace . "\0" . $node->key] = true;
-            $inNote = true;
+            $this->notes[self::noteKey($node)] ??= $node;
+            $note = $node;
         }
         foreach ($this->shownChildren($node) as $child) {
             if ($child instanceof Node) {
-                $this->collect($child, $inNote);
+                $this->collect($child, $note);
             }
         }
     }
 
-    private function addHeading(Heading $heading, bool $inNote): void
+    private function addHeading(Heading $heading, ?Footnote $note): void
     {
         $id = self::idOf($heading);
         $id = $id === null ? '' : $this->idPrefix . $id;
-        // The page leaves out a footnote that nothing refers to.
-        if ($inNote && $this->headingIds && !isset($this->pageIds()[$id])) {
+        // The page leaves out a footnote that nothing refers to. An extension can change the id after the tree was read.
+        if ($note !== null && $this->headingIds && !isset($this->pageIds()[$id]) && !$this->isReached($note)) {
             return;
         }
         $this->headingId = $id;
@@ -223,6 +231,37 @@ final class DocumentMetadata
         }
 
         return $node instanceof BlockExtension && $node->children !== [] ? $node->children : $this->walker->children($node);
+    }
+
+    private static function noteKey(Footnote|FootnoteRef $node): string
+    {
+        return $node->namespace . "\0" . $node->key;
+    }
+
+    private function isReached(Footnote $note): bool
+    {
+        if ($this->reachedNotes === null) {
+            $this->reachedNotes = [];
+            $pending = [$this->view];
+            while ($pending !== []) {
+                $node = array_pop($pending);
+                if ($node instanceof SnippetDefinition || ($node instanceof Footnote && !isset($this->reachedNotes[spl_object_id($node)]))) {
+                    continue;
+                }
+                $target = $node instanceof FootnoteRef ? $this->notes[self::noteKey($node)] ?? null : null;
+                if ($target !== null && !isset($this->reachedNotes[spl_object_id($target)])) {
+                    $this->reachedNotes[spl_object_id($target)] = true;
+                    $pending[] = $target;
+                }
+                foreach ($this->shownChildren($node) as $child) {
+                    if ($child instanceof Node) {
+                        $pending[] = $child;
+                    }
+                }
+            }
+        }
+
+        return isset($this->reachedNotes[spl_object_id($note)]);
     }
 
     /**
@@ -334,7 +373,7 @@ final class DocumentMetadata
             return $text;
         }
         if (!isset($this->headings[$target])) {
-            return $linked ? '' : $this->literalText($reference->pos);
+            return $linked || $this->headingHtml($this->headingId) === '' ? '' : $this->literalText($reference->pos);
         }
         $this->targetTexts[$target] ??= $this->plainText($this->headings[$target], true);
         $this->derivedBytes += strlen($this->targetTexts[$target]);
@@ -374,7 +413,7 @@ final class DocumentMetadata
             return $isTarget ? '' : $this->referenceText($node, $linked);
         }
         if ($node instanceof FootnoteRef) {
-            return $isTarget || isset($this->notes[$node->namespace . "\0" . $node->key]) ? '' : $this->literalText($node->pos);
+            return $isTarget || isset($this->notes[self::noteKey($node)]) ? '' : $this->literalText($node->pos);
         }
         if (!$isTarget && ($node instanceof Link || $node instanceof RawInline)) {
             $this->skipLinks($node);

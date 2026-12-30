@@ -106,4 +106,20 @@ final class DocumentMetadataTest extends TestCase
         self::assertSame(['B', 'M  B'], $texts("= B\n\n= M `<a href=\"#B\">zz</a>`{=html} </#B>\n"));
         self::assertSame(['B', 'S B'], $texts("= B\n\n```{=html}\n<h1>open\n```\n\n= S </#B>\n"));
     }
+
+    public function testAShownNoteKeepsItsHeadingWhenAnExtensionChangesTheId(): void
+    {
+        $texts = static fn (string $extension, string $source): array => array_column((new CarveRenderer(extensions: [$extension]))->renderResult($source)->toc(), 'text');
+
+        self::assertSame(['1 A', 'N1 Section 1 - A'], $texts('heading_numbers', "= A[^1]\n\n[^1]: = N1 </#A>\n"));
+        self::assertSame(['1 A'], $texts('heading_numbers', "= A\n\n[^1]: = N1 </#A>\n"));
+        self::assertSame(['A', 'N  (inl)'], $texts('inline_footnotes', "= A[^1]\n\n[^1]: = N ^[inl]\n"));
+    }
+
+    public function testACaptionReferenceOutsideThePageHeadingsShowsNoSource(): void
+    {
+        $toc = (new CarveRenderer(headingIds: 'off'))->renderResult("{#fig}\n![A](a.png)\n^ Figure #: x\n\n= S </#fig>\n")->toc();
+
+        self::assertSame(['S'], array_column($toc, 'text'));
+    }
 }
