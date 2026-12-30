@@ -11,6 +11,7 @@
 ### Fixes
 
 - `carve:fmt`, `carve:render` and `carve:convert` print the document unchanged. Symfony's console formatter removed backslashes and tags such as `<info>`. `carve:lint` keeps such text in its messages (#69).
+- `carve:convert` prints a warning on the error output for content that Carve could not keep, such as a dropped `<script>`. The exit code stays 0, and `CarveTools::importResult()` returns the same diagnostics (#73).
 - `carve:lint --include-root` reports a file once when it is both listed and included, and columns count characters instead of bytes (#69).
 - `ValidCarve` with a preset rejects disallowed markup that follows 100 other losses (#69).
 - The profile, with its length limit, also applies to text, Markdown and ANSI output (#71).

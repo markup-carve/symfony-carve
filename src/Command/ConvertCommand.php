@@ -56,13 +56,16 @@ final class ConvertCommand extends Command
         $target = $input->getOption('output');
 
         try {
-            $converted = $this->tools->import($source, $from);
+            $result = $this->tools->importResult($source, $from);
         } catch (RuntimeException $exception) {
             $io->error($exception->getMessage());
 
             return Command::FAILURE;
         }
 
-        return CarveFiles::emit($converted, is_string($target) ? $target : null, $io) ? Command::SUCCESS : Command::FAILURE;
+        $target = is_string($target) && $target !== '' ? $target : null;
+        ImportLosses::write($output, $result, $path, $source, $from === 'html', $target === null);
+
+        return CarveFiles::emit($result->source, $target, $io) ? Command::SUCCESS : Command::FAILURE;
     }
 }

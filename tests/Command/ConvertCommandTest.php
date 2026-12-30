@@ -51,6 +51,52 @@ final class ConvertCommandTest extends CommandTestCase
         self::assertSame('*bold*', trim((string)file_get_contents($target)));
     }
 
+    /**
+     * @return array<string, array{string, string, string, string}>
+     */
+    public static function lossyInputs(): array
+    {
+        return [
+            'html' => ['a.html', "<p>é</p>\n<p>a</p><script>x()</script>", "é\n\na\n", ":2:9: warning import-element-dropped Raw content dropped with rawHtml off\n"],
+            'markdown' => ['a.md', "é\n\n> ```js title=\"x\"\n> a\n> ```\n", "é\n\n> ```js\n> a\n> ```\n", ":3:9: warning import-attribute-dropped Code fence info after the language dropped\n"],
+            'djot' => ['a.djot', "a\n\n{.z}\n", "a\n", ":3:1: warning import-attribute-dropped Block attributes have no following block in their container; dropped.\n"],
+        ];
+    }
+
+    #[DataProvider('lossyInputs')]
+    public function testPrintsTheLossesOfTheImportAsWarnings(string $name, string $content, string $converted, string $loss): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $path = $this->file($name, $content);
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
+        self::assertSame($converted, $tester->getDisplay());
+        self::assertSame($path . $loss, $tester->getErrorOutput());
+
+        $target = $this->dir . '/out.crv';
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path, '--output' => $target]));
+        self::assertStringContainsString($path . $loss, $tester->getDisplay());
+        self::assertSame($converted, file_get_contents($target));
+    }
+
+    public function testCountsTheLossesTheImportHeldBack(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $path = $this->file('a.html', '<p>a</p>' . str_repeat('<script>x</script>', 103));
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
+        self::assertStringEndsWith($path . ": 3 more not shown\n", $tester->getErrorOutput());
+    }
+
+    public function testPrintsNoWarningForAnImportWithoutLosses(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $path = $this->file('a.md', "# T\n\n[a](b) <b>x</b>\n");
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
+        self::assertSame('', $tester->getErrorOutput());
+    }
+
     public function testAnUnknownFormatOrMissingFileFails(): void
     {
         $tester = new CommandTester(new ConvertCommand(new CarveTools()));
