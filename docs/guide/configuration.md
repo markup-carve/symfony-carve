@@ -11,6 +11,7 @@ carve:
   source_lines: false
   roundtrip: false
   smart_typography: true
+  soft_break_mode: newline
   symbols: {}
   labels: {}
   extensions: []

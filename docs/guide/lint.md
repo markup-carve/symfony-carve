@@ -1,6 +1,6 @@
 # Lint Rules
 
-`carve:lint`, `CarveTools::lint()`, the Twig `carve_lint()` function and `ValidCarve(lint: true)` run the carve-php lint rule catalog. Some rules are off unless you turn them on: the eight style rules that carve-php 0.2.3 turned off (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines` and `table-column-arity`), the Djot migration rules and the platform rules. Any rule can be turned off.
+`carve:lint`, `CarveTools::lint()`, the Twig `carve_lint()` function and `ValidCarve(lint: true)` run the carve-php lint rule catalog. Some rules are off unless you turn them on: the eight style rules that carve-php 0.2.3 turned off (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines` and `table-column-arity`), `duplicate-reference-url`, `emphasis-as-heading`, `non-descriptive-link-text`, `references-placement-in-container`, the Djot migration rules and the platform rules. Any rule can be turned off.
 
 ## Configuration
 
