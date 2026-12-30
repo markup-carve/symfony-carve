@@ -47,6 +47,9 @@ final class DocumentMetadataTest extends TestCase
         yield 'reference to a caption without a blank' => ["{#f}\n![a](b.png)\n^ Fig#: cat\n\n= See </#f>\n", ['See Fig 1']];
         yield 'reference and link to one target' => ["= One\n\n= See [t](#One) </#One> [u](#One)\n", ['One', 'See t One u']];
         yield 'missing reference before a link to its target' => ["== One\n\n= A </#Nope> [l](#Nope)\n", ['One', 'A </#Nope> l']];
+        yield 'footnote reference beside its own spelling' => ["= A `[^1]`[^1] b[^x]\n\n[^1]: n\n", ['A [^1] b[^x]']];
+        yield 'reference in a link' => ["= B\n\n= A [see </#B>](#B) </#B> z\n", ['B', 'A see B B z']];
+        yield 'missing reference to an id without a heading' => ["{#t}\nx\n\n= A </#t> [l](#t)\n", ['A </#t> l']];
         yield 'missing references with attributes' => ["= A[^x]{.hot} </#y>{.b}\n", ['A[^x]{.hot} </#y>{.b}']];
         yield 'footnote reference in an unused snippet' => ['{$a}: hello[^n]' . "\n\n= One\n\n[^n]: = Two\n", ['One']];
         yield 'footnote without a reference' => ["= A\n\n[^1]: = Note\n", ['A']];
@@ -83,5 +86,24 @@ final class DocumentMetadataTest extends TestCase
         $toc = (new CarveRenderer(headingIds: 'off'))->renderResult("= A[^1]\n\n[^1]: = Note\n")->toc();
 
         self::assertSame(['A', 'Note'], array_column($toc, 'text'));
+    }
+
+    public function testReferencesWithoutTheirHeadingOnThePage(): void
+    {
+        $texts = static fn (CarveRenderer $renderer, string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');
+
+        self::assertSame(['B', 'S B </#no>'], $texts(new CarveRenderer(headingIds: 'off'), "{#B}\n= B\n\n= S </#B> </#no>\n"));
+        self::assertSame(['B', 'A B', 'C B'], $texts(new CarveRenderer(), "= B\n\n{#x}\n= A </#B>\n\n{#x}\n= C </#B>\n"));
+        $shifted = new CarveRenderer(extensions: [['type' => 'heading_level_shift', 'offset' => 5]]);
+        self::assertSame(['B', 'S B'], $texts($shifted, "= B\n\n== S </#B>\n"));
+    }
+
+    public function testRawHtmlGivesNoReferenceText(): void
+    {
+        $renderer = new CarveRenderer(rawHtml: true);
+        $texts = static fn (string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');
+
+        self::assertSame(['B', 'M  B'], $texts("= B\n\n= M `<a href=\"#B\">zz</a>`{=html} </#B>\n"));
+        self::assertSame(['B', 'S B'], $texts("= B\n\n```{=html}\n<h1>open\n```\n\n= S </#B>\n"));
     }
 }

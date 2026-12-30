@@ -304,7 +304,7 @@ final class CarveRenderer
             $tree = $this->parse($carve);
             $view = null;
             $html = $this->renderEngineResult($tree, $this->options(), $view)->html;
-            $metadata = new DocumentMetadata($view ?? $tree, $carve, $html, $this->headingIds !== 'off', $this->smartTypography, $this->symbols, $this->idPrefix);
+            $metadata = new DocumentMetadata($view ?? $tree, $carve, $html, $this->rawHtml, $this->headingIds !== 'off', $this->smartTypography, $this->symbols, $this->idPrefix);
             // C2-H-160: these profiles write every heading as plain text, so no entry would have a target.
             $toc = in_array($this->profile, ['comment', 'minimal'], true) ? [] : $metadata->toc();
 

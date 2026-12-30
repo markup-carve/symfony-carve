@@ -25,6 +25,7 @@ use MarkupCarve\Carve\Ast\Node\LiteralInline;
 use MarkupCarve\Carve\Ast\Node\Math;
 use MarkupCarve\Carve\Ast\Node\Mention;
 use MarkupCarve\Carve\Ast\Node\NonBreakingSpace;
+use MarkupCarve\Carve\Ast\Node\RawInline;
 use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SoftBreak;
 use MarkupCarve\Carve\Ast\Node\Symbol;
@@ -36,8 +37,8 @@ use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Ast\Value\Position;
 
 /**
- * The headings and the frontmatter of one rendered document. What only the renderer decides, such as the text of a
- * cross-reference or which footnotes are shown, is read from the page.
+ * The headings and the frontmatter of one rendered document. The tree says which references have a target; their text,
+ * which the renderer builds by rules of its own, is read from the page.
  *
  * @internal
  */
@@ -53,7 +54,42 @@ final class DocumentMetadata
      */
     private ?array $frontmatter = null;
 
+    /**
+     * C2-H-201: the bytes that references may add when their text is not read from the page.
+     *
+     * @var int
+     */
+    private const MAX_DERIVED_BYTES = 1_000_000;
+
     private readonly NodeWalker $walker;
+
+    /**
+     * The headings in tree order, and whether a footnote holds them.
+     *
+     * @var list<array{\MarkupCarve\Carve\Ast\Node\Heading, bool}>
+     */
+    private array $found = [];
+
+    /**
+     * The first heading of each id in the tree.
+     *
+     * @var array<string, \MarkupCarve\Carve\Ast\Node\Heading>
+     */
+    private array $headings = [];
+
+    /**
+     * The keys of the footnotes in the tree.
+     *
+     * @var array<string, true>
+     */
+    private array $notes = [];
+
+    /**
+     * @var array<string, string>
+     */
+    private array $targetTexts = [];
+
+    private int $derivedBytes = 0;
 
     /**
      * The inner HTML of the headings on the page by id, null for an id that several headings carry.
@@ -67,22 +103,27 @@ final class DocumentMetadata
      */
     private ?array $pageIds = null;
 
-    /**
-     * The inner HTML of the heading being read.
-     */
-    private string $headingHtml = '';
+    private string $headingId = '';
 
     /**
-     * The texts of the links to each fragment in the heading being read, in order.
+     * The texts of the links to each fragment in the heading being read, in order; null until a reference needs them.
      *
      * @var array<string, list<string>>|null
      */
     private ?array $linkTexts = null;
 
     /**
+     * How many of these links the nodes read so far account for.
+     *
+     * @var array<string, int>
+     */
+    private array $linksRead = [];
+
+    /**
      * @param \MarkupCarve\Carve\Ast\Node\Document $view The tree the page was rendered from.
      * @param string $source
      * @param string $html
+     * @param bool $rawHtml
      * @param bool $headingIds Whether the renderer gives headings an id.
      * @param bool $smartTypography
      * @param array<string, string> $symbols
@@ -92,6 +133,7 @@ final class DocumentMetadata
         Document $view,
         private readonly string $source,
         private readonly string $html,
+        private readonly bool $rawHtml,
         private readonly bool $headingIds,
         private readonly bool $smartTypography,
         private readonly array $symbols,
@@ -99,6 +141,9 @@ final class DocumentMetadata
     ) {
         $this->walker = new NodeWalker($view);
         $this->collect($view, false);
+        foreach ($this->found as [$heading, $inNote]) {
+            $this->addHeading($heading, $inNote);
+        }
     }
 
     /**
@@ -117,13 +162,27 @@ final class DocumentMetadata
         return $this->frontmatter;
     }
 
+    private static function idOf(Heading $heading): ?string
+    {
+        return $heading->attrs->id ?? $heading->generatedId;
+    }
+
     private function collect(Node $node, bool $inNote): void
     {
-        $inNote = $inNote || $node instanceof Footnote;
+        if ($node instanceof Heading) {
+            $this->found[] = [$node, $inNote];
+            $id = self::idOf($node);
+            if ($id !== null) {
+                $this->headings[$id] ??= $node;
+            }
+
+            return;
+        }
         if ($node instanceof Frontmatter) {
             $this->frontmatter = ['format' => $node->format, 'content' => $node->value];
-        } elseif ($node instanceof Heading) {
-            $this->addHeading($node, $inNote);
+        } elseif ($node instanceof Footnote) {
+            $this->notes[$node->namespace . "\0" . $node->key] = true;
+            $inNote = true;
         }
         foreach ($this->shownChildren($node) as $child) {
             if ($child instanceof Node) {
@@ -134,15 +193,16 @@ final class DocumentMetadata
 
     private function addHeading(Heading $heading, bool $inNote): void
     {
-        $id = $heading->attrs->id ?? $heading->generatedId;
+        $id = self::idOf($heading);
         $id = $id === null ? '' : $this->idPrefix . $id;
         // The page leaves out a footnote that nothing refers to.
         if ($inNote && $this->headingIds && !isset($this->pageIds()[$id])) {
             return;
         }
-        $this->headingHtml = '';
+        $this->headingId = $id;
         $this->linkTexts = null;
-        $text = trim($this->plainText($heading, $id));
+        $this->linksRead = [];
+        $text = trim($this->plainText($heading));
         $this->toc[] = [
             'level' => $heading->level,
             'text' => $text,
@@ -180,70 +240,118 @@ final class DocumentMetadata
 
     private function headingHtml(string $id): string
     {
-        if ($this->pageHeadings === null) {
-            $this->pageHeadings = [];
-            $pattern = '~(?:<section\b[^<>]*\sid="(?<section>[^"]*)"[^<>]*>\s*)?<h(?<level>[1-6])\b(?:[^<>]*\sid="(?<own>[^"]*)")?[^<>]*>(?<inner>.*?)</h\k<level>>~s';
-            preg_match_all($pattern, $this->html, $matches, PREG_SET_ORDER);
-            foreach ($matches as $match) {
-                $key = self::decode($match['own'] !== '' ? $match['own'] : $match['section']);
-                $this->pageHeadings[$key] = array_key_exists($key, $this->pageHeadings) ? null : $match['inner'];
-            }
-        }
+        $this->pageHeadings ??= $this->readHeadings();
 
         return $this->pageHeadings[$id] ?? '';
     }
 
     /**
-     * Reads the links of a heading from the page, before the first reference in it is resolved.
+     * @return array<string, string|null>
      */
-    private function readLinks(string $id): void
+    private function readHeadings(): array
     {
-        if ($this->linkTexts !== null) {
+        $pattern = '~(?:<section\b[^<>]*\sid="(?<section>[^"]*)"[^<>]*>\s*+)?<h(?<level>[1-6])\b(?:[^<>]*\sid="(?<own>[^"]*)")?[^<>]*>~';
+        preg_match_all($pattern, $this->html, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $headings = [];
+        $closes = [];
+        foreach ($matches as $match) {
+            $level = $match['level'][0];
+            $start = $match[0][1] + strlen($match[0][0]);
+            // Kept per level, so that raw HTML without closing tags is not searched again for each heading.
+            if (!isset($closes[$level]) || $closes[$level] < $start) {
+                $closes[$level] = strpos($this->html, '</h' . $level . '>', $start);
+                if ($closes[$level] === false) {
+                    $closes[$level] = PHP_INT_MAX;
+                }
+            }
+            $own = $match['own'][0] ?? '';
+            $id = self::decode($own !== '' ? $own : $match['section'][0]);
+            if ($id === '') {
+                continue;
+            }
+            $known = array_key_exists($id, $headings);
+            $headings[$id] = $known || $closes[$level] === PHP_INT_MAX ? null : substr($this->html, $start, $closes[$level] - $start);
+        }
+
+        return $headings;
+    }
+
+    /**
+     * The text the renderer gave the next link to a fragment, or null when the page shows no such link in the heading.
+     */
+    private function nextLinkText(string $fragment): ?string
+    {
+        if ($this->linkTexts === null) {
+            $this->linkTexts = [];
+            $html = $this->headingId === '' ? '' : $this->headingHtml($this->headingId);
+            preg_match_all('~<a\b[^<>]*\shref="#([^"]*)"[^<>]*>([^<]*+(?:<(?!/a>)[^<]*+)*+)</a>~', $html, $matches, PREG_SET_ORDER);
+            foreach ($matches as [, $target, $inner]) {
+                $this->linkTexts[self::decode($target)][] = self::decode(strip_tags($inner));
+            }
+        }
+        $at = $this->linksRead[$fragment] ?? 0;
+        $this->linksRead[$fragment] = $at + 1;
+
+        return $this->linkTexts[$fragment][$at] ?? null;
+    }
+
+    /**
+     * Counts a link of the author, so that a cross-reference to the same target takes the next one.
+     */
+    private function skipLinks(Link|RawInline $node): void
+    {
+        if ($node instanceof Link) {
+            if (str_starts_with($node->href ?? '', '#')) {
+                $fragment = $this->idPrefix . substr((string)$node->href, 1);
+                $this->linksRead[$fragment] = ($this->linksRead[$fragment] ?? 0) + 1;
+            }
+
             return;
         }
-        $this->linkTexts = [];
-        $this->headingHtml = $id === '' ? '' : $this->headingHtml($id);
-        preg_match_all('~<a\b[^<>]*\shref="#([^"]*)"[^<>]*>(.*?)</a>~s', $this->headingHtml, $matches, PREG_SET_ORDER);
-        foreach ($matches as [, $target, $inner]) {
-            $this->linkTexts[self::decode($target)][] = self::decode(strip_tags($inner));
+        if (!$this->rawHtml || $node->format !== 'html') {
+            return;
+        }
+        preg_match_all('~<a\b[^<>]*\shref="#([^"]*)"~', $node->value, $matches);
+        foreach ($matches[1] as $target) {
+            $fragment = self::decode($target);
+            $this->linksRead[$fragment] = ($this->linksRead[$fragment] ?? 0) + 1;
         }
     }
 
     /**
-     * The text the renderer gave the next link to a fragment, or null when the heading has none.
+     * @param \MarkupCarve\Carve\Ast\Node\Xref $reference
+     * @param bool $linked Whether an outer link holds the reference, which then has no link of its own.
      */
-    private function nextLinkText(string $fragment, string $id): ?string
+    private function referenceText(Xref $reference, bool $linked): string
     {
-        $this->readLinks($id);
-        if (!isset($this->linkTexts[$fragment])) {
-            return null;
+        $target = $reference->href === null ? $reference->key : substr($reference->href, 1);
+        // A transform can give a heading its id, or take it away, after the reference was read.
+        if ($reference->href === null && !isset($this->headings[$target])) {
+            return $this->literalText($reference->pos);
         }
-
-        return array_shift($this->linkTexts[$fragment]);
-    }
-
-    private function crossReferenceText(Xref $reference, string $id): string
-    {
-        if ($reference->href !== null) {
-            return $this->nextLinkText($this->idPrefix . substr($reference->href, 1), $id) ?? $this->literalText($reference->pos, $id);
+        $text = $linked ? null : $this->nextLinkText($this->idPrefix . $target);
+        if ($text !== null) {
+            return $text;
         }
+        if (!isset($this->headings[$target])) {
+            return $linked ? '' : $this->literalText($reference->pos);
+        }
+        $this->targetTexts[$target] ??= $this->plainText($this->headings[$target], true);
+        $this->derivedBytes += strlen($this->targetTexts[$target]);
 
-        // A transform can give a heading the id after the reference was read.
-        return $this->literalText($reference->pos, $id) ?: $this->nextLinkText($this->idPrefix . $reference->key, $id) ?? '';
+        return $this->derivedBytes > self::MAX_DERIVED_BYTES ? $target : $this->targetTexts[$target];
     }
 
     /**
      * The source of a reference without a target, which the page shows as it was written.
      */
-    private function literalText(?Position $position, string $id): string
+    private function literalText(?Position $position): string
     {
         if ($position === null) {
             return '';
         }
-        $this->readLinks($id);
-        $written = substr($this->source, $position->startOffset, $position->endOffset - $position->startOffset);
 
-        return $written !== '' && str_contains(self::decode($this->headingHtml), $written) ? $written : '';
+        return str_replace("\0", "\u{FFFD}", substr($this->source, $position->startOffset, $position->endOffset - $position->startOffset));
     }
 
     private static function decode(string $html): string
@@ -253,24 +361,25 @@ final class DocumentMetadata
 
     /**
      * @param \MarkupCarve\Carve\Ast\Node $node
-     * @param string $id The id of the heading the node is in.
+     * @param bool $isTarget Whether this is the text a reference takes from its heading, which holds no other reference.
+     * @param bool $linked
      */
-    private function plainText(Node $node, string $id): string
+    private function plainText(Node $node, bool $isTarget = false, bool $linked = false): string
     {
         // C2-H-143: a note is not part of the heading text.
         if ($node instanceof InlineFootnote) {
             return '';
         }
         if ($node instanceof Xref) {
-            return $this->crossReferenceText($node, $id);
+            return $isTarget ? '' : $this->referenceText($node, $linked);
         }
         if ($node instanceof FootnoteRef) {
-            return $this->literalText($node->pos, $id);
+            return $isTarget || isset($this->notes[$node->namespace . "\0" . $node->key]) ? '' : $this->literalText($node->pos);
         }
-        if ($node instanceof Link && str_starts_with($node->href ?? '', '#')) {
-            // Skipped, so that a cross-reference to the same target takes the next one.
-            $this->nextLinkText($this->idPrefix . substr((string)$node->href, 1), $id);
+        if (!$isTarget && ($node instanceof Link || $node instanceof RawInline)) {
+            $this->skipLinks($node);
         }
+        $linked = $linked || $node instanceof Link;
         // The transform marks its anchor and the references it froze under one key; only the anchor has no text.
         $permalink = $node instanceof Attributed ? $node->nodeData()->items['carve.headingPermalinks'] ?? null : null;
         if ($permalink instanceof JsonValue && $permalink->json === '"chrome"') {
@@ -285,7 +394,7 @@ final class DocumentMetadata
         $text = '';
         foreach ($children as $item) {
             if ($item instanceof Node) {
-                $text .= $this->plainText($item, $id);
+                $text .= $this->plainText($item, $isTarget, $linked);
             }
         }
 
