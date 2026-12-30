@@ -112,6 +112,8 @@ final class ConvertCommandTest extends CommandTestCase
     public function testIndexesNoLinesForAnImportWithoutLosses(): void
     {
         $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        // The first import loads the classes of the importer.
+        $tester->execute(['path' => $this->file('a.html', '<p>a</p>')]);
         $path = $this->file('a.html', str_repeat("\n", 1_000_000) . '<p>a</p>');
         $before = memory_get_usage();
         memory_reset_peak_usage();
