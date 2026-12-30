@@ -7,7 +7,6 @@ namespace MarkupCarve\SymfonyCarve\Command;
 use MarkupCarve\Carve\Diagnostics\Channel;
 use MarkupCarve\Carve\Diagnostics\Fidelity;
 use MarkupCarve\Carve\Import\ImportResult;
-use MarkupCarve\SymfonyCarve\SourcePositions;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Output\StreamOutput;
@@ -57,9 +56,8 @@ final class ImportLosses
      */
     private static function lines(ImportResult $result, string $path, string $source, bool $isHtml): array
     {
-        $lines = [];
-        $path = self::printable($path);
-        $positions = null;
+        $losses = [];
+        $offsets = [];
         foreach ($result->diagnostics as $diagnostic) {
             // A Markdown or Djot import also assesses the nodes it kept.
             if ($diagnostic->channel === Channel::ImportAssessment && $diagnostic->fidelity !== Fidelity::Dropped) {
@@ -68,12 +66,19 @@ final class ImportLosses
             // Without a source line, a Markdown or Djot range points into the HTML the importer built.
             $offset = $isHtml || $diagnostic->sourceLine !== null ? $diagnostic->range?->startOffset : null;
             if ($offset !== null) {
-                $positions ??= new SourcePositions($source);
+                $offsets[] = $offset;
             }
+            $losses[] = [$diagnostic, $offset];
+        }
+
+        $lines = [];
+        $path = self::printable($path);
+        $positions = self::positions($source, $offsets);
+        foreach ($losses as [$diagnostic, $offset]) {
             $lines[] = sprintf(
                 '%s%s: %s %s %s',
                 $path,
-                self::location($diagnostic->sourceLine, $offset, $positions),
+                self::location($diagnostic->sourceLine, $offset === null ? null : $positions[$offset]),
                 $diagnostic->severity->value,
                 $diagnostic->code->value,
                 self::printable($diagnostic->message),
@@ -86,14 +91,49 @@ final class ImportLosses
         return $lines;
     }
 
-    private static function location(?int $sourceLine, ?int $offset, ?SourcePositions $positions): string
+    /**
+     * Reads the source once, however many losses there are, and keeps no entry per line.
+     *
+     * @param list<int> $offsets
+     * @param string $source
+     *
+     * @return array<int, array{int, int}> The line and the column in characters by offset, as `carve import` counts them.
+     */
+    private static function positions(string $source, array $offsets): array
     {
-        if ($offset !== null && $positions !== null) {
-            [$line, $column] = $positions->at($offset);
-            // Markdown also ends a line at a lone carriage return; then only its own line number is right.
-            if ($sourceLine === null || $sourceLine === $line) {
-                return sprintf(':%d:%d', $line, $column);
+        sort($offsets);
+        $length = strlen($source);
+        $positions = [];
+        $at = 0;
+        $line = 1;
+        $column = 1;
+        foreach ($offsets as $offset) {
+            $end = max($at, min($offset, $length));
+            $breaks = substr_count($source, "\n", $at, $end - $at);
+            if ($breaks > 0) {
+                $line += $breaks;
+                $column = 1;
+                $at = (int)strrpos($source, "\n", $end - $length - 1) + 1;
+            } elseif ($at === 0 && $end >= 3 && str_starts_with($source, "\xEF\xBB\xBF")) {
+                $at = 3;
             }
+            $column += mb_strlen(mb_scrub(substr($source, $at, $end - $at), 'UTF-8'), 'UTF-8');
+            $at = $end;
+            $positions[$offset] = [$line, $column];
+        }
+
+        return $positions;
+    }
+
+    /**
+     * @param int|null $sourceLine
+     * @param array{int, int}|null $position
+     */
+    private static function location(?int $sourceLine, ?array $position): string
+    {
+        // Markdown also ends a line at a lone carriage return; then only its own line number is right.
+        if ($position !== null && ($sourceLine === null || $sourceLine === $position[0])) {
+            return sprintf(':%d:%d', ...$position);
         }
 
         return $sourceLine === null ? '' : ':' . $sourceLine;

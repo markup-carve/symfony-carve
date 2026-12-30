@@ -123,6 +123,34 @@ final class ConvertCommandTest extends CommandTestCase
         self::assertLessThan(14 * 1024 * 1024, memory_get_peak_usage() - $before);
     }
 
+    public function testIndexesNoLinesForAPositionedLoss(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $loss = '<p>Hi</p><script>x</script>';
+        // The first import loads the classes of the importer.
+        $tester->execute(['path' => $this->file('a.html', $loss)], ['capture_stderr_separately' => true]);
+        $path = $this->file('a.html', $loss . str_repeat("\n", 1_000_000) . $loss);
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
+        // The line index alone takes 16 MiB.
+        self::assertLessThan(14 * 1024 * 1024, memory_get_peak_usage() - $before);
+        self::assertStringContainsString($path . ':1:10: warning', $tester->getErrorOutput());
+        self::assertStringContainsString($path . ':1000001:10: warning', $tester->getErrorOutput());
+    }
+
+    public function testPlacesLossesAsTheEngineDoes(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $loss = '<script>x</script>';
+        $path = $this->file('a.html', "\u{FEFF}<p>é</p>{$loss}{$loss}\r\n\n<p>😀\xFF</p>{$loss}\n{$loss}");
+
+        $tester->execute(['path' => $path], ['capture_stderr_separately' => true]);
+        preg_match_all('/:(\d+:\d+): warning/', $tester->getErrorOutput(), $matches);
+        self::assertSame(['1:9', '1:27', '3:10', '4:1'], $matches[1]);
+    }
+
     public function testPrintsNoWarningForAnImportWithoutLosses(): void
     {
         $tester = new CommandTester(new ConvertCommand(new CarveTools()));
