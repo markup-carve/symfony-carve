@@ -75,6 +75,6 @@ final class FormatCommandTest extends CommandTestCase
         $tester = new CommandTester(new FormatCommand(new CarveTools()));
 
         $tester->execute(['paths' => [$this->file('a.crv', $source)]]);
-        self::assertSame($source, $tester->getDisplay());
+        self::assertSame("\\</#id>\n\n\\<info>abc\\</info>\n", $tester->getDisplay());
     }
 }

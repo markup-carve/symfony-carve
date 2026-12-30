@@ -6,6 +6,7 @@ namespace MarkupCarve\SymfonyCarve;
 
 use InvalidArgumentException;
 use MarkupCarve\Carve\Carve;
+use MarkupCarve\Carve\Import\ImportResult;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\Carve\Option\Includes;
@@ -96,26 +97,39 @@ final class CarveTools
      */
     public function fromMarkdown(string $source): string
     {
-        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Gfm))->source;
+        return $this->importResult($source, 'gfm')->source;
     }
 
     public function fromHtml(string $source): string
     {
-        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Html))->source;
+        return $this->importResult($source, 'html')->source;
     }
 
     public function fromDjot(string $source): string
     {
-        return Carve::importDocument($source, host: new PhpImport(ImportFormat::Djot))->source;
+        return $this->importResult($source, 'djot')->source;
     }
 
     public function import(string $source, string $from): string
     {
-        return match ($from) {
-            'markdown', 'gfm' => $this->fromMarkdown($source),
-            'html' => $this->fromHtml($source),
-            'djot' => $this->fromDjot($source),
+        return $this->importResult($source, $from)->source;
+    }
+
+    /**
+     * The converted `source` with the `diagnostics` of the import, which name what Carve could not keep.
+     *
+     * @throws \InvalidArgumentException
+     * @throws \RuntimeException ! If the engine refuses the input.
+     */
+    public function importResult(string $source, string $from): ImportResult
+    {
+        $format = match ($from) {
+            'markdown', 'gfm' => ImportFormat::Gfm,
+            'html' => ImportFormat::Html,
+            'djot' => ImportFormat::Djot,
             default => throw new InvalidArgumentException(sprintf('Unknown import format "%s". Use %s.', $from, implode(', ', self::IMPORT_FORMATS))),
         };
+
+        return Carve::importDocument($source, host: new PhpImport($format));
     }
 }

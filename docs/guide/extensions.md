@@ -6,6 +6,15 @@ The `wikilinks` shortcut accepts `url_template` for explicit `:wiki[Page]` links
 
 `tabs` accepts `mode` (`css` or `aria`), and `external_links` accepts `internal_hosts`, a list of host names whose links stay in the same window.
 
+`table_chart` draws a chart from each pipe table with the attribute `chart=bar`, `chart=line` or `chart=pie` and keeps the table below it. The page needs a script that passes the JSON in the `chart` element to Chart.js:
+
+```carve
+{chart=bar}
+|= Month |= Sales |
+| Jan    | 3      |
+| Feb    | 5      |
+```
+
 YAML configuration names extensions by string. In PHP, for example when you build a `CarveRenderer` yourself, you can pass the `MarkupCarve\Carve\Extension\Name` cases from carve-php instead, either alone or as `type` of an entry with options:
 
 ```php
