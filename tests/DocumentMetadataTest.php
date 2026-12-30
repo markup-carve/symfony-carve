@@ -42,6 +42,13 @@ final class DocumentMetadataTest extends TestCase
         yield 'reference to a numbered caption' => ["{#f}\n![a](b.png)\n^ A *Big* Fig #: cat\n\n= See </#f>\n", ['See A Big Fig 1']];
         yield 'reference to a numbered table' => ["{#t}\n|= a |\n| b |\n^ Tab #\n\n= See </#t>\n", ['See Tab 1']];
         yield 'reference to a panel' => ["{#g}\n::: figure\n![a](b.png)\n^ one\n\n{#p}\n![a](b.png)\n^ two\n:::\n^ Fig #: G\n\n= See </#p> of </#g>\n", ['See Fig 1b of Fig 1']];
+        yield 'reference to a panel behind a paragraph' => ["{#g}\n::: figure\nIntro\n\n{#p}\n![a](b.png)\n^ two\n:::\n^ Fig #: G\n\n= See </#p>\n", ['See Fig 1a']];
+        yield 'reference to a caption around another one' => ["{#outer}\n> ![a](b.png)\n> ^ Inner #\n^ Outer #\n\n= See </#outer>\n", ['See Outer 1']];
+        yield 'reference to a caption without a blank' => ["{#f}\n![a](b.png)\n^ Fig#: cat\n\n= See </#f>\n", ['See Fig 1']];
+        yield 'reference and link to one target' => ["= One\n\n= See [t](#One) </#One> [u](#One)\n", ['One', 'See t One u']];
+        yield 'missing reference before a link to its target' => ["== One\n\n= A </#Nope> [l](#Nope)\n", ['One', 'A </#Nope> l']];
+        yield 'missing references with attributes' => ["= A[^x]{.hot} </#y>{.b}\n", ['A[^x]{.hot} </#y>{.b}']];
+        yield 'footnote reference in an unused snippet' => ['{$a}: hello[^n]' . "\n\n= One\n\n[^n]: = Two\n", ['One']];
         yield 'footnote without a reference' => ["= A\n\n[^1]: = Note\n", ['A']];
         yield 'reference to a missing footnote' => ["= A[^1]\n", ['A[^1]']];
         yield 'footnote with a reference' => ["= A[^1]\n\n[^1]: = Note\n", ['A', 'Note']];
@@ -58,5 +65,23 @@ final class DocumentMetadataTest extends TestCase
         self::assertSame(['One -- two', 'See One -- two'], array_column((new CarveRenderer(smartTypography: false))->renderResult($source)->toc(), 'text'));
         $prefixed = (new CarveRenderer(idPrefix: 'a-'))->renderResult($source)->toc();
         self::assertSame([['a-One-two', 'One – two'], ['a-See', 'See One – two']], array_map(static fn (array $entry): array => [$entry['id'], $entry['text']], $prefixed));
+    }
+
+    public function testReferencesUseTheFinalIdsAndSymbols(): void
+    {
+        $texts = static fn (CarveRenderer $renderer, string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');
+
+        $ids = new CarveRenderer(extensions: [['type' => 'default_attributes', 'defaults' => ['heading' => ['id' => 'custom']]]]);
+        self::assertSame(['Hello', 'See Hello'], $texts($ids, "= Hello\n\n{#see}\n= See </#custom>\n"));
+        $result = (new CarveRenderer(symbols: ['smile' => '☺']))->renderResult("{#h}\n= One :smile:\n\n= See </#h>\n");
+        self::assertStringContainsString('See <a href="#h">One </a>', $result->html);
+        self::assertSame(['One ☺', 'See One'], array_column($result->toc(), 'text'));
+    }
+
+    public function testHeadingsInNotesStayWithoutHeadingIds(): void
+    {
+        $toc = (new CarveRenderer(headingIds: 'off'))->renderResult("= A[^1]\n\n[^1]: = Note\n")->toc();
+
+        self::assertSame(['A', 'Note'], array_column($toc, 'text'));
     }
 }
