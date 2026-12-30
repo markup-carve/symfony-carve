@@ -7,9 +7,11 @@ namespace MarkupCarve\SymfonyCarve\Tests\Command;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\SymfonyCarve\CarveTools;
 use MarkupCarve\SymfonyCarve\Command\ConvertCommand;
+use MarkupCarve\SymfonyCarve\Command\ImportLosses;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class ConvertCommandTest extends CommandTestCase
@@ -149,6 +151,38 @@ final class ConvertCommandTest extends CommandTestCase
         $tester->execute(['path' => $path], ['capture_stderr_separately' => true]);
         preg_match_all('/:(\d+:\d+): warning/', $tester->getErrorOutput(), $matches);
         self::assertSame(['1:9', '1:27', '3:10', '4:1'], $matches[1]);
+    }
+
+    public function testCopiesNoLongLineToPlaceALoss(): void
+    {
+        $source = '<p>' . str_repeat('é', 2_000_000) . '</p><script>x</script>';
+        $result = (new CarveTools())->importResult($source, 'html');
+        $output = new BufferedOutput();
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        ImportLosses::write($output, $result, 'a.html', $source, true, false);
+
+        self::assertLessThan(1024 * 1024, memory_get_peak_usage() - $before);
+        self::assertStringStartsWith('a.html:1:2000008: warning', $output->fetch());
+    }
+
+    public function testPlacesLossesUnderEverySubstituteCharacter(): void
+    {
+        // The long run puts the end of a counted piece inside a character.
+        $source = '<p>ab' . str_repeat('😀', 50_000) . "\xFF\xE2\x82</p><script>x</script>";
+        $result = (new CarveTools())->importResult($source, 'html');
+        $previous = mb_substitute_character();
+        try {
+            foreach ([0x3F, 'none', 'long', 'entity'] as $character) {
+                mb_substitute_character($character);
+                $output = new BufferedOutput();
+                ImportLosses::write($output, $result, 'a.html', $source, true, false);
+                self::assertStringStartsWith('a.html:1:50012: warning', $output->fetch());
+                self::assertSame($character, mb_substitute_character());
+            }
+        } finally {
+            mb_substitute_character($previous);
+        }
     }
 
     public function testPrintsNoWarningForAnImportWithoutLosses(): void

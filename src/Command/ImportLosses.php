@@ -19,6 +19,11 @@ use Symfony\Component\Console\Output\StreamOutput;
 final class ImportLosses
 {
     /**
+     * @var int The bytes counted at a time, so a long line is not copied whole.
+     */
+    private const PIECE = 65536;
+
+    /**
      * @param \Symfony\Component\Console\Output\OutputInterface $output The output of the command.
      * @param \MarkupCarve\Carve\Import\ImportResult $result
      * @param string $path
@@ -117,12 +122,47 @@ final class ImportLosses
             } elseif ($at === 0 && $end >= 3 && str_starts_with($source, "\xEF\xBB\xBF")) {
                 $at = 3;
             }
-            $column += mb_strlen(mb_scrub(substr($source, $at, $end - $at), 'UTF-8'), 'UTF-8');
+            $column += self::characters($source, $at, $end);
             $at = $end;
             $positions[$offset] = [$line, $column];
         }
 
         return $positions;
+    }
+
+    /**
+     * Counts ill-formed bytes as the engine does, whatever substitute character the application has set.
+     */
+    private static function characters(string $source, int $from, int $to): int
+    {
+        $previous = mb_substitute_character();
+        mb_substitute_character(0xFFFD);
+        $count = 0;
+        while ($from < $to) {
+            $end = min($from + self::PIECE, $to);
+            if ($end < $to) {
+                $end = self::characterStart($source, $end);
+            }
+            $count += mb_strlen(mb_scrub(substr($source, $from, $end - $from), 'UTF-8'), 'UTF-8');
+            $from = $end;
+        }
+        mb_substitute_character($previous);
+
+        return $count;
+    }
+
+    /**
+     * The start of the character `$offset` lies in, or `$offset` itself inside a longer run of stray continuation bytes.
+     */
+    private static function characterStart(string $source, int $offset): int
+    {
+        for ($start = $offset; $start >= $offset - 3; $start--) {
+            if ((ord($source[$start]) & 0xC0) !== 0x80) {
+                return $start;
+            }
+        }
+
+        return $offset;
     }
 
     /**
