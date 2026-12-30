@@ -24,7 +24,7 @@
     },
     "require": {
         "php": "^8.2",
-        "markup-carve/carve-php": "^0.2.3",
+        "markup-carve/carve-php": "^0.2.4",
         "league/commonmark": "^2.10.10",
         "php-collective/djot": "^0.1.37",
         "psr/log": "^1.1 || ^2.0 || ^3.0",

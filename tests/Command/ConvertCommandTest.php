@@ -210,7 +210,9 @@ final class ConvertCommandTest extends CommandTestCase
     public function testPlacesLossesWithTheMbstringPolyfill(): void
     {
         // PHP drops a disabled function, so symfony/polyfill-mbstring defines it, as it does without the extension.
-        $script = <<<'PHP'
+        // The script is a file: escapeshellarg() drops non-ASCII bytes under LC_CTYPE=C and double quotes on Windows.
+        $script = $this->file('polyfill.php', <<<'PHP'
+            <?php
             require $argv[1];
             $output = new Symfony\Component\Console\Output\BufferedOutput();
             foreach (["<p>a\xFF</p>", '<p>' . str_repeat('é', 40_000) . "\xFF\xE2\x82</p>"] as $html) {
@@ -220,12 +222,11 @@ final class ConvertCommandTest extends CommandTestCase
                 MarkupCarve\SymfonyCarve\Command\ImportLosses::write($output, $result, 'a.html', $source, true, false);
             }
             echo (new ReflectionFunction('mb_scrub'))->isInternal() ? 'native ' : 'polyfill ', $output->fetch();
-            PHP;
+            PHP);
         $command = [
             PHP_BINARY,
             '-d',
             'disable_functions=mb_substitute_character,mb_scrub,mb_convert_encoding',
-            '-r',
             $script,
             dirname(__DIR__, 2) . '/vendor/autoload.php',
         ];

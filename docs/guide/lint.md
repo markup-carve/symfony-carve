@@ -2,6 +2,8 @@
 
 `carve:lint`, `CarveTools::lint()`, the Twig `carve_lint()` function and `ValidCarve(lint: true)` run the carve-php lint rule catalog. Some rules are off unless you turn them on: the eight style rules that carve-php 0.2.3 turned off (`block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines` and `table-column-arity`), `duplicate-reference-url`, `emphasis-as-heading`, `non-descriptive-link-text`, `references-placement-in-container`, the Djot migration rules and the platform rules. Any rule can be turned off.
 
+`markdown-table-separator-row` is on by default since carve-php 0.2.4. It reports a row such as `|---|---|` from a pasted Markdown table, which Carve reads as an ordinary row of dashes. Mark the header cells with `|=` and delete the row.
+
 ## Configuration
 
 `carve.lint.rules` maps rule ids to `on` or `off` (`true` and `false` work too). It applies to every lint entry point:

@@ -7,6 +7,7 @@
 ### Breaking
 
 - Names in `symbols`, `labels` and `renderers` are used as written; hyphens are no longer turned into underscores. With `thumbs-up` in the configuration, write `:thumbs-up:` in the text instead of `:thumbs_up:` (#69).
+- One render expands at most 1,000 includes, and refused includes count too. Split a document that needs more (#73).
 
 ### Fixes
 
@@ -28,7 +29,8 @@
 
 - Add an `id_prefix` render option that keeps ids apart when one page shows several texts (#71).
 - Suggest `ext-dom` in `composer.json` and document that every import format needs it (#69).
-- Require php-collective/djot 0.1.37, the oldest version that carve-php 0.2.3 accepts, and list `soft_break_mode` and all lint rules that are off by default in the docs (#72).
+- Require carve-php 0.2.4. It needs the `ctype` and `mbstring` extensions, escapes some text differently in `carve:fmt`, and has a `table_chart` extension that draws charts from tables. `carve:lint` reports the separator row of a pasted Markdown table with the new rule `markdown-table-separator-row` (#73).
+- Require php-collective/djot 0.1.37, the only version that carve-php 0.2.4 accepts, and list `soft_break_mode` and all lint rules that are off by default in the docs (#72).
 
 ## [0.2.2] - 2026-12-19
 
