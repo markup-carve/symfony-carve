@@ -143,6 +143,16 @@ final class DocumentMetadataTest extends TestCase
         }
     }
 
+    public function testReferencesReadRawImagesAndAuthorSpansAsShown(): void
+    {
+        $renderer = new CarveRenderer(rawHtml: true, extensions: ['heading_permalinks']);
+        $texts = static fn (string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');
+
+        self::assertSame('S a w', $texts("{#h}\n= `<img alt=\"a\" title=\"x > y\">`{=html} w\n\n= S </#h>\n")[1]);
+        self::assertSame('S \(q\) w', $texts("{#h}\n= [\\\\(q\\\\)]{.math-note} w\n\n= S </#h>\n")[1]);
+        self::assertSame('S y w', $texts("{#h}\n= $$`y` w\n\n= S </#h>\n")[1]);
+    }
+
     public function testAReferenceToAHeadingInAnUnusedNoteStaysAsWritten(): void
     {
         $toc = (new CarveRenderer())->renderResult("= A </#q> z\n\n[^1]: n\n\n  {#q}\n  = Hidden\n")->toc();

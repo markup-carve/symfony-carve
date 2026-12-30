@@ -409,8 +409,14 @@ final class DocumentMetadata
      */
     private static function textOf(string $html): string
     {
-        $html = (string)preg_replace('~<img\b(?=[^<>]*+>)[^<>]*\salt="([^"]*)"[^<>]*>~', '$1', $html);
-        $html = (string)preg_replace('~(<span class="math[^<>]*>)\\\\\(([^<]*)\\\\\)(?=</span>)~', '$1$2', $html);
+        $image = '~<img\b((?:[^<>"\']++|"[^"]*+"|\'[^\']*+\')*+)>~';
+        $html = (string)preg_replace_callback(
+            $image,
+            static fn (array $tag): string => preg_match('~\salt="([^"]*)"~', $tag[1], $alt) === 1 ? $alt[1] : '',
+            $html,
+        );
+        $math = '~(<span class="math [^<>]*\srole="math"[^<>]*>)\\\\[(\[]([^<]*)\\\\[)\]](?=</span>)~';
+        $html = (string)preg_replace($math, '$1$2', $html);
 
         return self::decode(strip_tags($html));
     }
