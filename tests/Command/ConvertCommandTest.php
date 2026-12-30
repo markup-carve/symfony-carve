@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Output\StreamOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class ConvertCommandTest extends CommandTestCase
@@ -183,6 +184,57 @@ final class ConvertCommandTest extends CommandTestCase
         } finally {
             mb_substitute_character($previous);
         }
+    }
+
+    public function testKeepsNoLinesOfManyDroppedConstructs(): void
+    {
+        $source = '';
+        for ($i = 0; $i < 5_000; $i++) {
+            $source .= "[r{$i}]: javascript:x\n\n";
+        }
+        $result = (new CarveTools())->importResult($source, 'markdown');
+        $path = $this->dir . '/losses.txt';
+        $stream = fopen($path, 'wb');
+        self::assertNotFalse($stream);
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        ImportLosses::write(new StreamOutput($stream), $result, 'a.md', $source, false, false);
+
+        // The lines together take more than 2 MiB.
+        self::assertLessThan(1024 * 1024, memory_get_peak_usage() - $before);
+        $lines = file($path, FILE_IGNORE_NEW_LINES) ?: [];
+        self::assertCount(5_000, $lines);
+        self::assertSame('a.md:9999: warning markdown-definition Denied URL scheme in reference definition', $lines[4_999]);
+    }
+
+    public function testPlacesLossesWithTheMbstringPolyfill(): void
+    {
+        // PHP drops a disabled function, so symfony/polyfill-mbstring defines it, as it does without the extension.
+        $script = <<<'PHP'
+            require $argv[1];
+            $output = new Symfony\Component\Console\Output\BufferedOutput();
+            foreach (["<p>a\xFF</p>", '<p>' . str_repeat('é', 40_000) . "\xFF\xE2\x82</p>"] as $html) {
+                $source = $html . '<script>x</script>';
+                $import = new MarkupCarve\Carve\Option\PhpImport(MarkupCarve\Carve\Option\ImportFormat::Html);
+                $result = MarkupCarve\Carve\Carve::importDocument($source, host: $import);
+                MarkupCarve\SymfonyCarve\Command\ImportLosses::write($output, $result, 'a.html', $source, true, false);
+            }
+            echo (new ReflectionFunction('mb_scrub'))->isInternal() ? 'native ' : 'polyfill ', $output->fetch();
+            PHP;
+        $command = [
+            PHP_BINARY,
+            '-d',
+            'disable_functions=mb_substitute_character,mb_scrub,mb_convert_encoding',
+            '-r',
+            $script,
+            dirname(__DIR__, 2) . '/vendor/autoload.php',
+        ];
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $lines, $status);
+
+        $printed = implode("\n", $lines);
+        self::assertSame(0, $status, $printed);
+        self::assertStringStartsWith('polyfill a.html:1:10: warning', $printed);
+        self::assertStringContainsString("\na.html:1:40010: warning", $printed);
     }
 
     public function testPrintsNoWarningForAnImportWithoutLosses(): void

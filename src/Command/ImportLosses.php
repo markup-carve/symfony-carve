@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MarkupCarve\SymfonyCarve\Command;
 
+use Generator;
+use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Diagnostics\Channel;
+use MarkupCarve\Carve\Diagnostics\Diagnostic;
 use MarkupCarve\Carve\Diagnostics\Fidelity;
 use MarkupCarve\Carve\Import\ImportResult;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
@@ -40,7 +43,7 @@ final class ImportLosses
         bool $printsDocument,
     ): void {
         $lines = self::lines($result, $path, $source, $isHtml);
-        if ($lines === []) {
+        if (!$lines->valid()) {
             return;
         }
         if ($output instanceof ConsoleOutputInterface) {
@@ -57,30 +60,32 @@ final class ImportLosses
     }
 
     /**
-     * @return list<string>
+     * Yields each line on its own: the engine limits the number of render losses, but not of dropped assessments.
+     *
+     * @return \Generator<int, string>
      */
-    private static function lines(ImportResult $result, string $path, string $source, bool $isHtml): array
+    private static function lines(ImportResult $result, string $path, string $source, bool $isHtml): Generator
     {
-        $losses = [];
         $offsets = [];
         foreach ($result->diagnostics as $diagnostic) {
-            // A Markdown or Djot import also assesses the nodes it kept.
-            if ($diagnostic->channel === Channel::ImportAssessment && $diagnostic->fidelity !== Fidelity::Dropped) {
+            if ($diagnostic->range === null || !self::isLoss($diagnostic)) {
                 continue;
             }
-            // Without a source line, a Markdown or Djot range points into the HTML the importer built.
-            $offset = $isHtml || $diagnostic->sourceLine !== null ? $diagnostic->range?->startOffset : null;
+            $offset = self::offset($diagnostic, $isHtml);
             if ($offset !== null) {
                 $offsets[] = $offset;
             }
-            $losses[] = [$diagnostic, $offset];
         }
-
-        $lines = [];
-        $path = self::printable($path);
         $positions = self::positions($source, $offsets);
-        foreach ($losses as [$diagnostic, $offset]) {
-            $lines[] = sprintf(
+
+        $path = self::printable($path);
+        foreach ($result->diagnostics as $diagnostic) {
+            if (!self::isLoss($diagnostic)) {
+                continue;
+            }
+            $offset = self::offset($diagnostic, $isHtml);
+
+            yield sprintf(
                 '%s%s: %s %s %s',
                 $path,
                 self::location($diagnostic->sourceLine, $offset === null ? null : $positions[$offset]),
@@ -90,10 +95,24 @@ final class ImportLosses
             );
         }
         if ($result->suppressedDiagnostics > 0) {
-            $lines[] = sprintf('%s: %d more not shown', $path, $result->suppressedDiagnostics);
+            yield sprintf('%s: %d more not shown', $path, $result->suppressedDiagnostics);
         }
+    }
 
-        return $lines;
+    /**
+     * A Markdown or Djot import also assesses the nodes it kept.
+     */
+    private static function isLoss(Diagnostic $diagnostic): bool
+    {
+        return $diagnostic->channel !== Channel::ImportAssessment || $diagnostic->fidelity === Fidelity::Dropped;
+    }
+
+    /**
+     * Without a source line, a Markdown or Djot range points into the HTML the importer built.
+     */
+    private static function offset(Diagnostic $diagnostic, bool $isHtml): ?int
+    {
+        return $isHtml || $diagnostic->sourceLine !== null ? $diagnostic->range?->startOffset : null;
     }
 
     /**
@@ -137,18 +156,35 @@ final class ImportLosses
     {
         $previous = mb_substitute_character();
         mb_substitute_character(0xFFFD);
+        // symfony/polyfill-mbstring keeps 'none' and drops ill-formed bytes.
+        $substitutes = mb_substitute_character() === 0xFFFD;
         $count = 0;
         while ($from < $to) {
             $end = min($from + self::PIECE, $to);
             if ($end < $to) {
                 $end = self::characterStart($source, $end);
             }
-            $count += mb_strlen(mb_scrub(substr($source, $from, $end - $from), 'UTF-8'), 'UTF-8');
+            $piece = substr($source, $from, $end - $from);
+            $count += $substitutes ? mb_strlen(mb_scrub($piece, 'UTF-8'), 'UTF-8') : self::length($piece);
             $from = $end;
         }
         mb_substitute_character($previous);
 
         return $count;
+    }
+
+    /**
+     * Counts a part of one line without `mb_scrub()`.
+     */
+    private static function length(string $text): int
+    {
+        if (preg_match('//u', $text) === 1) {
+            // `mb_strlen()` of the polyfill takes seconds for a long line.
+            return strlen($text) - (int)preg_match_all('/[\x80-\xBF]/', $text);
+        }
+
+        // The prefix keeps the engine from skipping a BOM here.
+        return Carve::positionOf('x' . $text, strlen($text) + 1)->column - 2;
     }
 
     /**
