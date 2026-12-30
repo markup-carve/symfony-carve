@@ -132,4 +132,21 @@ final class DocumentMetadataTest extends TestCase
         self::assertSame(['Two Fig 1 Two Fig 1 Two'], $texts('= Two </#f> </#Two>'));
         self::assertSame(['One Fig 1', 'S x One Fig 1'], $texts("= One </#f>\n\n= S [x](#One) </#One>"));
     }
+
+    public function testReferencesKeepTheTextOfImagesAndMath(): void
+    {
+        $source = "{#h}\n= ![a > b](x.png) $`x^2`\n\n= S </#h>\n";
+        foreach ([[], ['heading_permalinks']] as $extensions) {
+            $toc = (new CarveRenderer(extensions: $extensions))->renderResult($source)->toc();
+
+            self::assertSame(['a > b x^2', 'S a > b x^2'], array_column($toc, 'text'));
+        }
+    }
+
+    public function testAReferenceToAHeadingInAnUnusedNoteStaysAsWritten(): void
+    {
+        $toc = (new CarveRenderer())->renderResult("= A </#q> z\n\n[^1]: n\n\n  {#q}\n  = Hidden\n")->toc();
+
+        self::assertSame(['A </#q> z'], array_column($toc, 'text'));
+    }
 }

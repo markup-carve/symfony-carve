@@ -72,7 +72,7 @@ final class DocumentMetadata
     private array $found = [];
 
     /**
-     * The first heading of each id in the tree.
+     * The first heading of each id among those the page shows.
      *
      * @var array<string, \MarkupCarve\Carve\Ast\Node\Heading>
      */
@@ -149,8 +149,19 @@ final class DocumentMetadata
     ) {
         $this->walker = new NodeWalker($view);
         $this->collect($view, null);
+        $shown = [];
         foreach ($this->found as [$heading, $note]) {
-            $this->addHeading($heading, $note);
+            $id = self::idOf($heading);
+            if ($note !== null && !$this->isShown($note, $id)) {
+                continue;
+            }
+            $shown[] = $heading;
+            if ($id !== null) {
+                $this->headings[$id] ??= $heading;
+            }
+        }
+        foreach ($shown as $heading) {
+            $this->addHeading($heading);
         }
     }
 
@@ -179,10 +190,6 @@ final class DocumentMetadata
     {
         if ($node instanceof Heading) {
             $this->found[] = [$node, $note];
-            $id = self::idOf($node);
-            if ($id !== null) {
-                $this->headings[$id] ??= $node;
-            }
 
             return;
         }
@@ -199,14 +206,18 @@ final class DocumentMetadata
         }
     }
 
-    private function addHeading(Heading $heading, ?Footnote $note): void
+    /**
+     * The page leaves out a footnote that nothing refers to. An extension can change the id after the tree was read.
+     */
+    private function isShown(Footnote $note, ?string $id): bool
+    {
+        return !$this->headingIds || isset($this->pageIds()[$id === null ? '' : $this->idPrefix . $id]) || $this->isReached($note);
+    }
+
+    private function addHeading(Heading $heading): void
     {
         $id = self::idOf($heading);
         $id = $id === null ? '' : $this->idPrefix . $id;
-        // The page leaves out a footnote that nothing refers to. An extension can change the id after the tree was read.
-        if ($note !== null && $this->headingIds && !isset($this->pageIds()[$id]) && !$this->isReached($note)) {
-            return;
-        }
         $this->headingId = $id;
         $this->linkTexts = null;
         $this->linksRead = [];
@@ -323,9 +334,9 @@ final class DocumentMetadata
         if ($this->linkTexts === null) {
             $this->linkTexts = [];
             $html = $this->headingId === '' ? '' : $this->headingHtml($this->headingId);
-            preg_match_all('~<a\b[^<>]*\shref="#([^"]*)"[^<>]*>([^<]*+(?:<(?!/a>)[^<]*+)*+)</a>~', $html, $matches, PREG_SET_ORDER);
+            preg_match_all('~<a\b(?=[^<>]*+>)[^<>]*\shref="#([^"]*)"[^<>]*>([^<]*+(?:<(?!/a>)[^<]*+)*+)</a>~', $html, $matches, PREG_SET_ORDER);
             foreach ($matches as [, $target, $inner]) {
-                $this->linkTexts[self::decode($target)][] = self::decode(strip_tags($inner));
+                $this->linkTexts[self::decode($target)][] = self::textOf($inner);
             }
         }
         $at = $this->linksRead[$fragment] ?? 0;
@@ -391,6 +402,17 @@ final class DocumentMetadata
         }
 
         return str_replace("\0", "\u{FFFD}", substr($this->source, $position->startOffset, $position->endOffset - $position->startOffset));
+    }
+
+    /**
+     * The text of inline HTML as an entry shows it: an image gives its alternative text, math its source.
+     */
+    private static function textOf(string $html): string
+    {
+        $html = (string)preg_replace('~<img\b(?=[^<>]*+>)[^<>]*\salt="([^"]*)"[^<>]*>~', '$1', $html);
+        $html = (string)preg_replace('~(<span class="math[^<>]*>)\\\\\(([^<]*)\\\\\)(?=</span>)~', '$1$2', $html);
+
+        return self::decode(strip_tags($html));
     }
 
     private static function decode(string $html): string
