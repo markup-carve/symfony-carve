@@ -8,7 +8,7 @@ The `wikilinks` shortcut accepts `url_template` for explicit `:wiki[Page]` links
 
 `table_chart` draws a chart from each pipe table with the attribute `chart=bar`, `chart=line` or `chart=pie` and keeps the table below it. The page needs a script that passes the JSON in the `chart` element to Chart.js:
 
-```crv
+```carve
 {chart=bar}
 |= Month |= Sales |
 | Jan    | 3      |
