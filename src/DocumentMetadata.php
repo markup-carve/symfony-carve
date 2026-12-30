@@ -415,7 +415,12 @@ final class DocumentMetadata
         if ($node instanceof FootnoteRef) {
             return $isTarget || isset($this->notes[self::noteKey($node)]) ? '' : $this->literalText($node->pos);
         }
-        if (!$isTarget && ($node instanceof Link || $node instanceof RawInline)) {
+        if (!$isTarget && !$linked && $node instanceof Link && self::isFrozenReference($node)) {
+            $text = $this->nextLinkText($this->idPrefix . substr((string)$node->href, 1));
+            if ($text !== null) {
+                return $text;
+            }
+        } elseif (!$isTarget && ($node instanceof Link || $node instanceof RawInline)) {
             $this->skipLinks($node);
         }
         $linked = $linked || $node instanceof Link;
@@ -438,6 +443,20 @@ final class DocumentMetadata
         }
 
         return $text;
+    }
+
+    /**
+     * Whether an extension put this link in place of a cross-reference, with the text of its heading.
+     */
+    private static function isFrozenReference(Link $link): bool
+    {
+        foreach ($link->nodeData()->items ?? [] as $value) {
+            if ($value instanceof JsonValue && str_starts_with($value->json, '"heading-xref:')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function leafText(Node $node): string

@@ -122,4 +122,14 @@ final class DocumentMetadataTest extends TestCase
 
         self::assertSame(['S'], array_column($toc, 'text'));
     }
+
+    public function testPermalinksKeepTheCaptionNumbersInReferences(): void
+    {
+        $figure = "\n\n{#f}\n![a](b.png)\n^ Fig #: cat\n";
+        $texts = static fn (string $source): array => array_column((new CarveRenderer(extensions: ['heading_permalinks']))->renderResult($source . $figure)->toc(), 'text');
+
+        self::assertSame(['One Fig 1', 'Three One Fig 1'], $texts("= One </#f>\n\n= Three </#One>"));
+        self::assertSame(['Two Fig 1 Two Fig 1 Two'], $texts('= Two </#f> </#Two>'));
+        self::assertSame(['One Fig 1', 'S x One Fig 1'], $texts("= One </#f>\n\n= S [x](#One) </#One>"));
+    }
 }
