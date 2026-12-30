@@ -119,7 +119,7 @@ final class CarveTools
      * The converted `source` with the `diagnostics` of the import, which name what Carve could not keep.
      *
      * @throws \InvalidArgumentException
-     * @throws \RuntimeException If the engine refuses the input.
+     * @throws \RuntimeException ! If the engine refuses the input.
      */
     public function importResult(string $source, string $from): ImportResult
     {

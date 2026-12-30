@@ -71,11 +71,11 @@ final class ConvertCommandTest extends CommandTestCase
 
         self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
         self::assertSame($converted, $tester->getDisplay());
-        self::assertSame($path . $loss, $tester->getErrorOutput());
+        self::assertSame($path . $loss, $tester->getErrorOutput(true));
 
         $target = $this->dir . '/out.crv';
         self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path, '--output' => $target]));
-        self::assertStringContainsString($path . $loss, $tester->getDisplay());
+        self::assertStringContainsString($path . $loss, $tester->getDisplay(true));
         self::assertSame($converted, file_get_contents($target));
     }
 
@@ -85,7 +85,40 @@ final class ConvertCommandTest extends CommandTestCase
         $path = $this->file('a.html', '<p>a</p>' . str_repeat('<script>x</script>', 103));
 
         self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
-        self::assertStringEndsWith($path . ": 3 more not shown\n", $tester->getErrorOutput());
+        self::assertStringEndsWith($path . ": 3 more not shown\n", $tester->getErrorOutput(true));
+    }
+
+    public function testKeepsTheLossesOutOfADocumentWrittenToABuffer(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $this->file('a.html', '<p>a</p><script>x()</script>')]));
+        self::assertSame("a\n", $tester->getDisplay());
+    }
+
+    public function testPrintsOneLinePerLossForAFileNameWithALineBreak(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('Windows file names have no line breaks.');
+        }
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $path = $this->file("a\nb.html", '<script>x()</script>');
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path], ['capture_stderr_separately' => true]));
+        self::assertStringContainsString('a\\x0Ab.html:1:1: warning', $tester->getErrorOutput());
+        self::assertSame(1, substr_count($tester->getErrorOutput(), "\n"));
+    }
+
+    public function testIndexesNoLinesForAnImportWithoutLosses(): void
+    {
+        $tester = new CommandTester(new ConvertCommand(new CarveTools()));
+        $path = $this->file('a.html', str_repeat("\n", 1_000_000) . '<p>a</p>');
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['path' => $path]));
+        // The line index alone takes 16 MiB.
+        self::assertLessThan(14 * 1024 * 1024, memory_get_peak_usage() - $before);
     }
 
     public function testPrintsNoWarningForAnImportWithoutLosses(): void

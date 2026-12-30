@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace MarkupCarve\SymfonyCarve\Command;
 
 use MarkupCarve\Carve\Diagnostics\Channel;
-use MarkupCarve\Carve\Diagnostics\Diagnostic;
 use MarkupCarve\Carve\Diagnostics\Fidelity;
 use MarkupCarve\Carve\Import\ImportResult;
 use MarkupCarve\SymfonyCarve\SourcePositions;
@@ -44,8 +43,11 @@ final class ImportLosses
             $output = $output->getErrorOutput();
         } elseif ($printsDocument) {
             // A buffer has no error output, and the losses must not end up inside the document.
-            $stream = fopen('php://stderr', 'wb');
-            $output = $stream === false ? $output : new StreamOutput($stream, $output->getVerbosity());
+            $stream = @fopen('php://stderr', 'wb');
+            if ($stream === false) {
+                return;
+            }
+            $output = new StreamOutput($stream, $output->getVerbosity());
         }
         $output->writeln($lines, OutputInterface::OUTPUT_RAW);
     }
@@ -56,16 +58,22 @@ final class ImportLosses
     private static function lines(ImportResult $result, string $path, string $source, bool $isHtml): array
     {
         $lines = [];
-        $positions = new SourcePositions($source);
+        $path = self::printable($path);
+        $positions = null;
         foreach ($result->diagnostics as $diagnostic) {
             // A Markdown or Djot import also assesses the nodes it kept.
             if ($diagnostic->channel === Channel::ImportAssessment && $diagnostic->fidelity !== Fidelity::Dropped) {
                 continue;
             }
+            // Without a source line, a Markdown or Djot range points into the HTML the importer built.
+            $offset = $isHtml || $diagnostic->sourceLine !== null ? $diagnostic->range?->startOffset : null;
+            if ($offset !== null) {
+                $positions ??= new SourcePositions($source);
+            }
             $lines[] = sprintf(
                 '%s%s: %s %s %s',
                 $path,
-                self::location($diagnostic, $positions, $isHtml),
+                self::location($diagnostic->sourceLine, $offset, $positions),
                 $diagnostic->severity->value,
                 $diagnostic->code->value,
                 self::printable($diagnostic->message),
@@ -78,12 +86,10 @@ final class ImportLosses
         return $lines;
     }
 
-    private static function location(Diagnostic $diagnostic, SourcePositions $positions, bool $isHtml): string
+    private static function location(?int $sourceLine, ?int $offset, ?SourcePositions $positions): string
     {
-        $sourceLine = $diagnostic->sourceLine;
-        // Without a source line, a Markdown or Djot range points into the HTML the importer built.
-        if ($diagnostic->range !== null && ($isHtml || $sourceLine !== null)) {
-            [$line, $column] = $positions->at($diagnostic->range->startOffset);
+        if ($offset !== null && $positions !== null) {
+            [$line, $column] = $positions->at($offset);
             // Markdown also ends a line at a lone carriage return; then only its own line number is right.
             if ($sourceLine === null || $sourceLine === $line) {
                 return sprintf(':%d:%d', $line, $column);
@@ -93,12 +99,12 @@ final class ImportLosses
         return $sourceLine === null ? '' : ':' . $sourceLine;
     }
 
-    private static function printable(string $message): string
+    private static function printable(string $text): string
     {
         return (string)preg_replace_callback(
             '/[\x00-\x1F\x7F]|\xC2[\x80-\x9F]/',
             static fn (array $match): string => '\\x' . strtoupper(bin2hex($match[0])),
-            $message,
+            $text,
         );
     }
 }
