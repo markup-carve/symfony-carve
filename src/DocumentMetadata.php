@@ -132,7 +132,6 @@ final class DocumentMetadata
      * @param string $source
      * @param string $html
      * @param bool $rawHtml
-     * @param bool $headingIds Whether the renderer gives headings an id.
      * @param bool $smartTypography
      * @param array<string, string> $symbols
      * @param string $idPrefix
@@ -142,7 +141,6 @@ final class DocumentMetadata
         private readonly string $source,
         private readonly string $html,
         private readonly bool $rawHtml,
-        private readonly bool $headingIds,
         private readonly bool $smartTypography,
         private readonly array $symbols,
         private readonly string $idPrefix,
@@ -211,7 +209,7 @@ final class DocumentMetadata
      */
     private function isShown(Footnote $note, ?string $id): bool
     {
-        return !$this->headingIds || isset($this->pageIds()[$id === null ? '' : $this->idPrefix . $id]) || $this->isReached($note);
+        return ($id !== null && isset($this->pageIds()[$this->idPrefix . $id])) || $this->isReached($note);
     }
 
     private function addHeading(Heading $heading): void
