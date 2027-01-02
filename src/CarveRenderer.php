@@ -189,16 +189,18 @@ final class CarveRenderer
             if ($type instanceof Name) {
                 $type = $type->value;
             }
-            if ($type === 'table_of_contents') {
-                $standardRenderers['carve.toc'] = 'standard';
-            } elseif ($type === 'toc_placement') {
-                $standardRenderers['carve.tocPlacement'] = 'standard';
-            } elseif ($type === 'heading_levels' || $type === 'heading_level_shift') {
+            if ($type === 'heading_levels' || $type === 'heading_level_shift') {
                 $offset = is_array($extension) ? (int)($extension['offset'] ?? 1) : 1;
                 $headingShift = min(5, $headingShift + max(0, min($offset, 5)));
             }
         }
         [$engineDefinitions, $engineTransforms] = self::orderedExtensions($definitions);
+        foreach ($engineDefinitions as $definition) {
+            $own = $definition->renderer ?? ($mode === 'static' ? $definition->buildTimeRenderer : null);
+            if ($own === null && ($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement')) {
+                $standardRenderers[$definition->name] = 'standard';
+            }
+        }
         $this->engineDefinitions = array_values($engineDefinitions);
         $this->engineTransforms = array_values($engineTransforms);
         $this->engineHeadingShift = $headingShift;
@@ -304,7 +306,7 @@ final class CarveRenderer
             $tree = $this->parse($carve);
             $view = null;
             $html = $this->renderEngineResult($tree, $this->options(), $view)->html;
-            $metadata = new DocumentMetadata($view ?? $tree, $carve, $html, $this->rawHtml, $this->headingIds !== 'off', $this->smartTypography, $this->symbols, $this->idPrefix);
+            $metadata = new DocumentMetadata($view ?? $tree, $carve, $html, $this->rawHtml, $this->smartTypography, $this->symbols, $this->idPrefix);
             // C2-H-160: these profiles write every heading as plain text, so no entry would have a target.
             $toc = in_array($this->profile, ['comment', 'minimal'], true) ? [] : $metadata->toc();
 

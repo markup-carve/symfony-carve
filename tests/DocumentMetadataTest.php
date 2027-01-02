@@ -88,6 +88,16 @@ final class DocumentMetadataTest extends TestCase
         self::assertSame(['A', 'Note'], array_column($toc, 'text'));
     }
 
+    public function testHeadingsInUnusedNotesAreLeftOutWithoutHeadingIds(): void
+    {
+        foreach (["= Page\n\n[^a]: == Lost\n", "= Page\n\n[^a]: == Lost[^b]\n\n[^b]: == Gone[^a]\n"] as $source) {
+            $result = (new CarveRenderer(headingIds: 'off'))->renderResult($source);
+
+            self::assertStringNotContainsString('Lost', $result->html);
+            self::assertSame(['Page'], array_column($result->toc(), 'text'));
+        }
+    }
+
     public function testReferencesWithoutTheirHeadingOnThePage(): void
     {
         $texts = static fn (CarveRenderer $renderer, string $source): array => array_column($renderer->renderResult($source)->toc(), 'text');

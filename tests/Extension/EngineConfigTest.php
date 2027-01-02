@@ -10,6 +10,9 @@ use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\Navigation;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\SymfonyCarve\CarveBundle;
@@ -86,6 +89,27 @@ final class EngineConfigTest extends TestCase
         self::assertStringContainsString('<nav', $html);
         self::assertStringContainsString('<a href="#B">B</a>', $html);
         $this->assertNoExtensionFallback($renderer, $source);
+    }
+
+    public function testTocObjectsRenderAsTheirConfigurationEntries(): void
+    {
+        $source = "= Guide\n\n::: toc\n:::\n\n== Walk";
+        $options = ['collapsible' => true, 'summary' => 'Routes'];
+        $bundle = Name::TableOfContents->create($options);
+        $expected = (new CarveRenderer(extensions: [['type' => 'table_of_contents', ...$options]]))->render($source);
+
+        self::assertStringContainsString('<summary>Routes</summary>', $expected);
+        self::assertSame($expected, (new CarveRenderer(extensions: [$bundle]))->render($source));
+        self::assertSame($expected, (new CarveRenderer(extensions: [Navigation::tableOfContents(collapsible: true, summary: 'Routes')]))->render($source));
+        self::assertSame(
+            (new CarveRenderer(extensions: ['toc_placement']))->render($source),
+            (new CarveRenderer(extensions: [Name::TocPlacement->create([])]))->render($source),
+        );
+        $host = new CarveRenderer(extensions: [$bundle], renderers: ['carve.toc' => static fn (): string => '<nav>Host</nav>']);
+        self::assertStringContainsString('<nav>Host</nav>', $host->render($source));
+        $static = $bundle->definitions()[0]->withBuildTimeRenderer(static fn (): Element => new Element('nav', [], [new Text('Static')]));
+        self::assertStringContainsString('<nav>Static</nav>', (new CarveRenderer(mode: 'static', extensions: [$static]))->render($source));
+        self::assertSame($expected, (new CarveRenderer(extensions: [$static]))->render($source));
     }
 
     public function testHostRenderersTakePrecedenceAndDefaultsAreConditional(): void
