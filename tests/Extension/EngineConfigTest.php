@@ -11,6 +11,8 @@ use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\Carve\Extension\TrustedRawRenderer;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\SymfonyCarve\CarveBundle;
@@ -105,6 +107,9 @@ final class EngineConfigTest extends TestCase
         );
         $host = new CarveRenderer(extensions: [$bundle], renderers: ['carve.toc' => static fn (): string => '<nav>Host</nav>']);
         self::assertStringContainsString('<nav>Host</nav>', $host->render($source));
+        $static = $bundle->definitions()[0]->withBuildTimeRenderer(static fn (): Element => new Element('nav', [], [new Text('Static')]));
+        self::assertStringContainsString('<nav>Static</nav>', (new CarveRenderer(mode: 'static', extensions: [$static]))->render($source));
+        self::assertSame($expected, (new CarveRenderer(extensions: [$static]))->render($source));
     }
 
     public function testHostRenderersTakePrecedenceAndDefaultsAreConditional(): void

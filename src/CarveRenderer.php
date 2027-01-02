@@ -196,7 +196,8 @@ final class CarveRenderer
         }
         [$engineDefinitions, $engineTransforms] = self::orderedExtensions($definitions);
         foreach ($engineDefinitions as $definition) {
-            if (($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement') && $definition->renderer === null) {
+            $own = $definition->renderer ?? ($mode === 'static' ? $definition->buildTimeRenderer : null);
+            if ($own === null && ($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement')) {
                 $standardRenderers[$definition->name] = 'standard';
             }
         }
